@@ -1,0 +1,25 @@
+[project]
+name = "nidhogg"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "NoRaincheck", email = "2498638+NoRaincheck@users.noreply.github.com" }
+]
+requires-python = ">=3.14"
+dependencies = ["numpy>=1.26"]
+
+[dependency-groups]
+dev = [
+    "deno>=2.8.3",
+    "pytest>=8.0",
+    "ruff>=0.15.19",
+    "ty>=0.0.53",
+]
+
+[project.scripts]
+nidhogg = "nidhogg.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.10.9,<0.11.0"]
+build-backend = "uv_build"
