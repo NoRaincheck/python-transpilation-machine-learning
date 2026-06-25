@@ -13,8 +13,6 @@ class BaseEstimator:
 
 class ClassifierMixin(BaseEstimator):
     def score(self, X: "NdArray", y: "NdArray") -> float:
-        from ..ndlib import array, mean
-
         predictions = self.predict(X)
         correct = 0.0
         n = int(predictions.shape[0])

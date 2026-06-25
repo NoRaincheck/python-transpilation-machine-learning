@@ -75,8 +75,8 @@ def _gini(labels: list[float], classes: list[float]) -> float:
     impurity = 1.0
     for c in classes:
         count = 0.0
-        for l in labels:
-            if l == c:
+        for lbl in labels:
+            if lbl == c:
                 count += 1.0
         p = count / n
         impurity -= p * p
@@ -87,7 +87,6 @@ def _best_split(X: NdArray, y: NdArray, n_samples: int, n_features: int, classes
     best_feature = 0
     best_threshold = 0.0
     best_gini = float("inf")
-    parent_gini = _gini([float(y.data.flat[i]) for i in range(n_samples)], classes)
 
     for j in range(n_features):
         values = [float(X.data.flat[i * n_features + j]) for i in range(n_samples)]
@@ -188,11 +187,11 @@ def _build_tree(X: NdArray, y: NdArray, n_samples: int, n_features: int, max_dep
 
 def _majority_label(labels: list[float], classes: list[float]) -> float:
     counts: dict[float, float] = {}
-    for l in labels:
-        if l in counts:
-            counts[l] += 1.0
+    for lbl in labels:
+        if lbl in counts:
+            counts[lbl] += 1.0
         else:
-            counts[l] = 1.0
+            counts[lbl] = 1.0
     best_label = classes[0]
     best_count = 0.0
     for c in classes:

@@ -69,7 +69,6 @@ class GaussianNB(ClassifierMixin):
         return self
 
     def _log_likelihood(self, x: list[float], c_idx: int) -> float:
-        n_classes = len(self.classes_)
         log_prior = math.log(float(self.class_prior_.data.flat[c_idx]))
         ll = log_prior
         for j in range(self.n_features_in_):
