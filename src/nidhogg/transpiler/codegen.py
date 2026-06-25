@@ -331,6 +331,8 @@ class OdinCodegen:
     def _emit_expr_BinOp(self, node: ast.BinOp) -> str:
         left = self._emit_expr(node.left)
         right = self._emit_expr(node.right)
+        if isinstance(node.op, ast.MatMult):
+            return f"tensor.matmul_f32({left}, {right})"
         op = self._binop_to_odin(node.op)
         if op == "**":
             return f"math.pow({left}, {right})"
@@ -393,6 +395,32 @@ class OdinCodegen:
                         "matmul": "tensor.matmul_f32",
                         "dot": "tensor.dot_f32",
                         "maximum": "tensor.maximum_f32",
+                        "minimum": "tensor.minimum_f32",
+                        "add": "tensor.add_f32",
+                        "subtract": "tensor.sub_f32",
+                        "multiply": "tensor.mul_f32",
+                        "divide": "tensor.div_f32",
+                        "transpose": "tensor.transpose_f32",
+                        "reshape": "tensor.reshape_f32",
+                        "flatten": "tensor.flatten_f32",
+                        "sum": "tensor.sum_f32",
+                        "mean": "tensor.mean_f32",
+                        "var": "tensor.var_f32",
+                        "std": "tensor.std_f32",
+                        "argmax": "tensor.argmax_f32",
+                        "argmin": "tensor.argmin_f32",
+                        "abs": "tensor.abs_f32",
+                        "sqrt": "tensor.sqrt_f32",
+                        "exp": "tensor.exp_f32",
+                        "log": "tensor.log_f32",
+                        "clip": "tensor.clip_f32",
+                        "where": "tensor.where_f32",
+                        "sort": "tensor.sort_f32",
+                        "argsort": "tensor.argsort_f32",
+                        "linspace": "tensor.linspace_f32",
+                        "arange": "tensor.arange_f32",
+                        "random_uniform": "tensor.random_uniform_f32",
+                        "random_normal": "tensor.random_normal_f32",
                     }
                     if method_name in builtin_map_local:
                         return f"{builtin_map_local[method_name]}({args})"
@@ -418,6 +446,32 @@ class OdinCodegen:
             "matmul": "tensor.matmul_f32",
             "dot": "tensor.dot_f32",
             "maximum": "tensor.maximum_f32",
+            "minimum": "tensor.minimum_f32",
+            "add": "tensor.add_f32",
+            "subtract": "tensor.sub_f32",
+            "multiply": "tensor.mul_f32",
+            "divide": "tensor.div_f32",
+            "transpose": "tensor.transpose_f32",
+            "reshape": "tensor.reshape_f32",
+            "flatten": "tensor.flatten_f32",
+            "sum": "tensor.sum_f32",
+            "mean": "tensor.mean_f32",
+            "var": "tensor.var_f32",
+            "std": "tensor.std_f32",
+            "argmax": "tensor.argmax_f32",
+            "argmin": "tensor.argmin_f32",
+            "abs": "tensor.abs_f32",
+            "sqrt": "tensor.sqrt_f32",
+            "exp": "tensor.exp_f32",
+            "log": "tensor.log_f32",
+            "clip": "tensor.clip_f32",
+            "where": "tensor.where_f32",
+            "sort": "tensor.sort_f32",
+            "argsort": "tensor.argsort_f32",
+            "linspace": "tensor.linspace_f32",
+            "arange": "tensor.arange_f32",
+            "random_uniform": "tensor.random_uniform_f32",
+            "random_normal": "tensor.random_normal_f32",
         }
 
         if func_name in builtin_map:
