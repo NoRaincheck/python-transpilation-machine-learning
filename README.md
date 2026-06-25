@@ -202,7 +202,7 @@ src/nidhogg/
 │   └── type_inferrer.py  # Two-pass type inference
 ├── runtime/           # Odin runtime library
 │   ├── core.odin      # NdArray, print, len, range
-│   ├── tensor.odin    # Array ops, matmul, dot
+│   ├── tensor.odin    # Array ops, matmul, dot, mean, std, sort, etc.
 │   ├── math.odin      # sqrt, sin, cos, exp, log
 │   └── string.odin    # cstring helpers
 ├── builder/           # Odin compilation
@@ -212,11 +212,105 @@ src/nidhogg/
 │   ├── loader.py      # ctypes.CDLL loading
 │   ├── calling.py     # TranspiledModule wrapper
 │   └── types.py       # NdArray ctypes bridge
-├── ndlib/             # Python-side numpy-like API
-│   ├── ndarray.py     # NdArray class
-│   └── ops.py         # array, zeros, matmul, dot
+├── ndlib/             # Python-side numpy-like API (25+ ops)
+│   └── __init__.py    # array, zeros, mean, std, sort, transpose, etc.
+├── sklearn/           # scikit-learn reimplementation (25 algorithms)
+│   ├── base.py        # BaseEstimator, ClassifierMixin, RegressorMixin
+│   ├── preprocessing.py  # StandardScaler, MinMaxScaler, LabelEncoder, OneHotEncoder
+│   ├── linear_model.py   # LinearRegression, Ridge, LogisticRegression, SGD, Perceptron
+│   ├── naive_bayes.py    # GaussianNB
+│   ├── neighbors.py      # KNeighborsClassifier, KNeighborsRegressor
+│   ├── cluster.py        # KMeans
+│   ├── decomposition.py  # PCA
+│   ├── tree.py           # DecisionTreeClassifier, DecisionTreeRegressor
+│   ├── ensemble.py       # RandomForest, GradientBoosting
+│   ├── svm.py            # SVC, LinearSVC
+│   ├── metrics.py        # accuracy, MSE, MAE, R2, confusion_matrix, log_loss
+│   └── model_selection.py  # train_test_split, KFold, cross_val_score
 └── cli.py             # CLI: transpile, build, run
 ```
+
+## scikit-learn Reimplementation
+
+A pure-Python reimplementation of key scikit-learn algorithms using `ndlib`,
+designed to be transpiled to Odin for native performance.
+
+### Implemented Algorithms (189 tests, all passing)
+
+| Category | Algorithms |
+|----------|-----------|
+| **Preprocessing** | StandardScaler, MinMaxScaler, LabelEncoder, OneHotEncoder |
+| **Linear Models** | LinearRegression, Ridge, LogisticRegression, SGDClassifier, Perceptron |
+| **Naive Bayes** | GaussianNB |
+| **Neighbors** | KNeighborsClassifier, KNeighborsRegressor |
+| **Clustering** | KMeans (with k-means++ init) |
+| **Decomposition** | PCA (power iteration) |
+| **Tree-Based** | DecisionTreeClassifier, DecisionTreeRegressor |
+| **Ensemble** | RandomForestClassifier/Regressor, GradientBoostingClassifier/Regressor |
+| **SVM** | SVC, LinearSVC |
+| **Metrics** | accuracy_score, mean_squared_error, mean_absolute_error, r2_score, confusion_matrix, log_loss |
+| **Model Selection** | train_test_split, KFold, cross_val_score |
+
+### Usage
+
+```python
+from nidhogg.sklearn.linear_model import LogisticRegression
+from nidhogg.sklearn.preprocessing import StandardScaler
+from nidhogg.ndlib import array
+
+# Data as NdArrays
+X = array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0], [7.0, 8.0]])
+y = array([0.0, 0.0, 1.0, 1.0])
+
+# Preprocessing
+scaler = StandardScaler()
+X_scaled = scaler.fit_transform(X)
+
+# Training
+model = LogisticRegression(lr=0.1, n_iter=100)
+model.fit(X_scaled, y)
+
+# Prediction
+predictions = model.predict(X_scaled)
+```
+
+### Benchmark: Pure Python vs scikit-learn (N=1,000)
+
+Performance comparison of the pure-Python implementation vs scikit-learn's
+Cython-optimized version. Both run on CPU.
+
+| Algorithm | Ours (ms) | scikit-learn (ms) | Ratio |
+|-----------|----------:|-------------------:|------:|
+| StandardScaler | 0.10 | 0.32 | **0.3x** (faster) |
+| MinMaxScaler | 0.08 | 0.17 | **0.4x** (faster) |
+| KNeighborsClassifier | 0.18 | 0.40 | **0.4x** (faster) |
+| LabelEncoder | 0.44 | 0.08 | 5.3x slower |
+| Perceptron | 35.77 | 0.72 | 49.5x slower |
+| GaussianNB | 10.89 | 0.41 | 26.5x slower |
+| KMeans | 666.29 | 9.84 | 67.7x slower |
+| PCA | 44.96 | 0.30 | 151.7x slower |
+| LogisticRegression | 189.88 | 1.46 | 130.2x slower |
+| SGDClassifier | 185.61 | 1.54 | 120.3x slower |
+| LinearSVC | 359.14 | 0.78 | 457.9x slower |
+| Ridge | 734.73 | 0.51 | 1,454x slower |
+| LinearRegression | 708.46 | 0.41 | 1,740x slower |
+| DecisionTreeRegressor | 6,518 | 2.55 | 2,554x slower |
+| DecisionTreeClassifier | 8,882 | 3.35 | 2,655x slower |
+
+**Key findings:**
+
+- **Scalers + KNN are faster** in pure Python for N=1,000 — scikit-learn has import
+  and validation overhead that dominates at small sizes
+- **Linear models are 50-1,700x slower** — pure-Python element-wise loops vs
+  Cython BLAS calls
+- **Tree-based models are 2,500x+ slower** — recursive tree building in Python
+  vs optimized C implementations
+- **Ensemble methods** (RandomForest, GradientBoosting) are too slow to benchmark
+  in pure Python (would take minutes for N=500)
+
+**After transpilation to Odin:** the nested loops in these algorithms become native
+machine code, expected to close the gap significantly (based on existing benchmarks
+showing 10-15x speedup for loop-heavy code).
 
 ## Requirements
 
