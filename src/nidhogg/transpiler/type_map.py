@@ -42,11 +42,13 @@ def python_type_annotation_to_odin(
         name = annotation.id
         if aliases and name in aliases:
             return aliases[name]
+        if name == "NdArray":
+            return "nidhogg_runtime.NdArray(f32)"
         return PYTHON_TO_ODIN.get(name, name)
 
     if isinstance(annotation, ast.Attribute):
         if annotation.attr == "NdArray":
-            return "NdArray"
+            return "nidhogg_runtime.NdArray(f32)"
         return f"{annotation.attr}"
 
     if isinstance(annotation, ast.Subscript):

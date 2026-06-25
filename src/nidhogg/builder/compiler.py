@@ -33,8 +33,7 @@ class OdinCompiler:
                 "build",
                 str(pkg_dir),
                 "-build-mode:shared",
-                "-out",
-                str(output_path),
+                f"-out:{output_path}",
                 f"-collection:nidhogg_runtime={runtime_dst}",
             ]
 

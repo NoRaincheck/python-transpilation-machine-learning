@@ -274,43 +274,46 @@ model.fit(X_scaled, y)
 predictions = model.predict(X_scaled)
 ```
 
-### Benchmark: Pure Python vs scikit-learn (N=1,000)
+### Benchmark: Pure Python vs Odin Transpilation vs scikit-learn
 
-Performance comparison of the pure-Python implementation vs scikit-learn's
-Cython-optimized version. Both run on CPU.
+Three-way performance comparison of core ML operations. "Python" is the pure-Python
+reimplementation, "Odin" is the same code transpiled to native via Nidhogg,
+and "sklearn" is scikit-learn's C/Cython implementation.
 
-| Algorithm | Ours (ms) | scikit-learn (ms) | Ratio |
-|-----------|----------:|-------------------:|------:|
-| StandardScaler | 0.10 | 0.32 | **0.3x** (faster) |
-| MinMaxScaler | 0.08 | 0.17 | **0.4x** (faster) |
-| KNeighborsClassifier | 0.18 | 0.40 | **0.4x** (faster) |
-| LabelEncoder | 0.44 | 0.08 | 5.3x slower |
-| Perceptron | 35.77 | 0.72 | 49.5x slower |
-| GaussianNB | 10.89 | 0.41 | 26.5x slower |
-| KMeans | 666.29 | 9.84 | 67.7x slower |
-| PCA | 44.96 | 0.30 | 151.7x slower |
-| LogisticRegression | 189.88 | 1.46 | 130.2x slower |
-| SGDClassifier | 185.61 | 1.54 | 120.3x slower |
-| LinearSVC | 359.14 | 0.78 | 457.9x slower |
-| Ridge | 734.73 | 0.51 | 1,454x slower |
-| LinearRegression | 708.46 | 0.41 | 1,740x slower |
-| DecisionTreeRegressor | 6,518 | 2.55 | 2,554x slower |
-| DecisionTreeClassifier | 8,882 | 3.35 | 2,655x slower |
+```bash
+uv run python benchmarks/benchmark_three_way.py
+```
 
-**Key findings:**
+| Benchmark | Python | Odin | sklearn | Odin vs Python | sklearn vs Odin |
+|-----------|-------:|-----:|--------:|:--------------:|:---------------:|
+| dot_product(100K) | 14.23ms | 0.51ms | 0.00ms | **28x** faster | 123x faster |
+| euclidean_distance(100K) | 18.67ms | 0.51ms | 0.04ms | **37x** faster | 13x faster |
+| matrix_vector_multiply(1Kx100) | 14.72ms | 0.47ms | 0.04ms | **31x** faster | 12x faster |
+| sgd_linear_fit(1Kx10, 100 iter) | 403.86ms | 6.83ms | 0.38ms | **59x** faster | 18x faster |
+| knn_classify(500 train, 100 test) | 93.32ms | 2.60ms | 1.18ms | **36x** faster | 2.2x faster |
+| kmeans_assign(1Kx10, k=5) | 8.89ms | 0.27ms | 3.27ms | **33x** faster | 0.1x (sklearn slower) |
+| pca_transform(1Kx50→10) | 118.31ms | 2.39ms | 0.09ms | **50x** faster | 27x faster |
+| **TOTAL** | **672ms** | **14ms** | **5ms** | **49x faster** | **2.7x faster** |
 
-- **Scalers + KNN are faster** in pure Python for N=1,000 — scikit-learn has import
-  and validation overhead that dominates at small sizes
-- **Linear models are 50-1,700x slower** — pure-Python element-wise loops vs
-  Cython BLAS calls
-- **Tree-based models are 2,500x+ slower** — recursive tree building in Python
-  vs optimized C implementations
-- **Ensemble methods** (RandomForest, GradientBoosting) are too slow to benchmark
-  in pure Python (would take minutes for N=500)
+**Summary:**
+- **Odin transpilation is ~50x faster than pure Python** — native loops eliminate interpreter overhead
+- **sklearn is ~2.7x faster than Odin** — uses BLAS, SIMD, and multi-threading
+- **sklearn is ~135x faster than pure Python** — combined benefit of C + optimized algorithms
+- **KMeans is faster in Odin than sklearn** — sklearn has higher per-call overhead at N=1,000
 
-**After transpilation to Odin:** the nested loops in these algorithms become native
-machine code, expected to close the gap significantly (based on existing benchmarks
-showing 10-15x speedup for loop-heavy code).
+**Why the Odin speedup?**
+
+1. **No interpreter overhead**: Odin compiles to native machine code; Python interprets bytecode
+2. **No GIL**: Odin shared library runs outside the Python GIL
+3. **Typed at compile time**: No dynamic dispatch or type checking at runtime
+4. **Optimizable**: The Odin compiler applies inlining, loop unrolling, and register allocation
+
+**Why is sklearn still faster?**
+
+1. **BLAS libraries**: sklearn calls optimized matrix routines (OpenBLAS, MKL)
+2. **SIMD**: sklearn uses vectorized instructions (AVX2/NEON) for element-wise ops
+3. **Multi-threading**: sklearn parallelizes across CPU cores
+4. **Cython**: Hot loops are compiled to C with manual optimization
 
 ## Requirements
 
