@@ -16,12 +16,12 @@ def test_basic_types():
 
 
 def test_custom_type():
-    assert python_type_annotation_to_odin(ast.Name(id="NdArray")) == "NdArray"
+    assert python_type_annotation_to_odin(ast.Name(id="NdArray")) == "nidhogg_runtime.NdArray(f32)"
 
 
 def test_numpy_NdArray_attribute():
     node = ast.Attribute(value=ast.Name(id="np"), attr="NdArray")
-    assert python_type_annotation_to_odin(node) == "NdArray"
+    assert python_type_annotation_to_odin(node) == "nidhogg_runtime.NdArray(f32)"
 
 
 def test_numpy_NdArray_subscript():
@@ -29,7 +29,7 @@ def test_numpy_NdArray_subscript():
         value=ast.Attribute(value=ast.Name(id="np"), attr="NdArray"),
         slice=ast.Name(id="float"),
     )
-    assert python_type_annotation_to_odin(node) == "NdArray(f32)"
+    assert python_type_annotation_to_odin(node) == "nidhogg_runtime.NdArray(f32)(f32)"
 
 
 def test_list_subscript():
