@@ -1,8 +1,18 @@
 # Nidhogg
 
-Transpile a subset of typed Python to Odin, then execute it as a native shared library from Python.
+Transpile a subset of typed Python to Odin/Zig, then execute it as a native shared library from Python.
 
-Write Python, run Odin. Get native performance with Python ergonomics.
+## Goals
+
+The goal of Nidhogg is to answer: **can we write Python and transpile it to get native performance that matches popular alternatives?**
+
+Specifically:
+
+1. **Write Python, get native speed** — by transpiling typed Python to Odin or Zig, we eliminate interpreter overhead and get performance comparable to hand-written native code
+2. **Match popular libraries** — the benchmarks show that transpiled Python can approach or beat scikit-learn on certain workloads (KNN, KMeans), demonstrating that a Python-only workflow can compete with optimized C/Cython libraries
+3. **Lower the barrier to performance** — since you're just writing Python, there's no need to learn a new language or rewrite existing code. The transpiler handles the compilation to native code automatically
+
+The result: **Python ergonomics with native performance**. You write Python, Nidhogg makes it fast.
 
 ## Quick Start
 
