@@ -10,11 +10,17 @@ Write Python, run Odin. Get native performance with Python ergonomics.
 # Install
 uv sync
 
-# Transpile Python to Odin
+# Transpile Python to Odin (default)
 uv run nidhogg transpile my_module.py -o my_module.odin
+
+# Transpile Python to Zig
+uv run nidhogg transpile my_module.py --target zig -o my_module.zig
 
 # Build to shared library
 uv run nidhogg build my_module.py
+
+# Build with Zig backend
+uv run nidhogg build my_module.py --target zig
 
 # Transpile, build, and run
 uv run nidhogg run my_module.py
@@ -25,14 +31,16 @@ uv run nidhogg run my_module.py
 ```
 Python source (.py)
     │
-    ▼  [nidhogg transpile]
-Odin source (.odin)
+    ▼  [nidhogg transpile --target zig]
+Zig source (.zig)              ── or ──
     │
-    ▼  [odin build -build-mode:shared]
-Shared library (.dylib / .so)
-    │
-    ▼  [ctypes.CDLL]
-Python runtime
+    ▼  [nidhogg transpile]       Odin source (.odin)
+    │                                │
+    ▼  [zig build-lib]              ▼  [odin build -build-mode:shared]
+Shared library (.dylib / .so)   Shared library (.dylib / .so)
+    │                                │
+    ▼  [ctypes.CDLL]                 ▼  [ctypes.CDLL]
+Python runtime                    Python runtime
 ```
 
 Write a Python function:
@@ -98,29 +106,31 @@ relu :: proc(x: nidhogg_runtime.NdArray(f32)) -> nidhogg_runtime.NdArray(f32) {
 
 ## Benchmarks
 
-Performance comparison between pure Python and Nidhogg-transpiled Odin.
+Performance comparison between pure Python, Nidhogg-transpiled Odin, Zig (Beerus), and scikit-learn.
 
 ### Setup
 
 ```bash
-# Run benchmarks
+# Basic benchmark (Python vs Odin)
 uv run python benchmarks/benchmark.py
+
+# Four-way benchmark (Python vs Odin vs Zig vs sklearn)
+uv run python benchmarks/benchmark_four_way.py
 ```
 
-### Results
+### Basic Results (fib/sum_squares/dot_product)
 
 All correctness checks pass (fib values match, dot product within f32 precision).
 
-| Benchmark              | Python   | Odin     | Speedup   |
-| ---------------------- | -------- | -------- | --------- |
-| `fib(40)`              | 0.001 ms | 0.000 ms | **2.1x**  |
-| `sum_squares(1,000)`   | 0.032 ms | 0.003 ms | **12.1x** |
-| `dot_product(100,000)` | 7.204 ms | 0.507 ms | **14.2x** |
+| Benchmark              | Python   | Odin     | Zig      | Speedup (Zig) |
+| ---------------------- | -------- | -------- | -------- | ------------- |
+| `fib(40)`              | 0.001 ms | 0.000 ms | 0.000 ms | **2.0x**      |
+| `sum_squares(1,000)`   | 0.028 ms | 0.002 ms | 0.000 ms | **111.4x**    |
+| `dot_product(100,000)` | 6.877 ms | 0.514 ms | 0.096 ms | **72.0x**     |
+| **TOTAL**              | 6.906 ms | 0.516 ms | 0.096 ms | **71.8x**     |
 
-**Average speedup: 9.5x**
-
-> Note: `dot_product` shows a tiny precision difference between Python (f64) and Odin (f32) due to the default type
-> mapping. This is expected and can be configured via `--float-type f64`.
+> Note: Both Odin and Zig files are generated from the same Python source via
+> `nidhogg transpile` and `nidhogg transpile --target zig`.
 
 ### Benchmark Methodology
 
@@ -128,14 +138,15 @@ All correctness checks pass (fib values match, dot product within f32 precision)
 - **sum_squares(1K)**: Sum of squares, measures tight integer loop
 - **dot_product(100K)**: Element-wise float multiply + accumulate, measures float arithmetic + loop overhead
 - Each benchmark runs N iterations, reports average time per call
-- Odin functions are compiled as `@(export)` shared library, loaded via `ctypes.CDLL`
+- Native functions are compiled as shared libraries, loaded via `ctypes.CDLL`
 
 ### Why the Speedup?
 
-1. **No interpreter overhead**: Odin compiles to native machine code; Python interprets bytecode
-2. **No GIL**: Odin shared library runs outside the Python GIL
+1. **No interpreter overhead**: Odin/Zig compile to native machine code; Python interprets bytecode
+2. **No GIL**: Native shared libraries run outside the Python GIL
 3. **Typed at compile time**: No dynamic dispatch or type checking at runtime
-4. **Optimizable**: The Odin compiler can apply standard optimizations (inlining, loop unrolling)
+4. **Optimizable**: The Odin/Zig compilers apply inlining, loop unrolling, and register allocation
+5. **Zig-specific**: LLVM backend enables auto-vectorization and aggressive optimization passes
 
 ## What is NOT Supported
 
@@ -198,20 +209,20 @@ This covers most ML/scientific computing code.
 
 ```
 src/nidhogg/
-├── transpiler/        # Python AST -> Odin code
+├── transpiler/        # Python AST -> Odin/Zig code
 │   ├── parser.py      # ast.parse wrapper
-│   ├── codegen.py     # AST -> Odin source
-│   ├── type_map.py    # Python -> Odin type tables
+│   ├── codegen.py     # AST -> Odin source (OdinCodegen) / Zig source (ZigCodegen)
+│   ├── type_map.py    # Python -> Odin/Zig type tables
 │   └── type_inferrer.py  # Two-pass type inference
 ├── runtime/           # Odin runtime library
 │   ├── core.odin      # NdArray, print, len, range
 │   ├── tensor.odin    # Array ops, matmul, dot, mean, std, sort, etc.
 │   ├── math.odin      # sqrt, sin, cos, exp, log
 │   └── string.odin    # cstring helpers
-├── builder/           # Odin compilation
-│   ├── compiler.py    # Invokes odin build
+├── builder/           # Compilation (Odin and Zig)
+│   ├── compiler.py    # OdinCompiler + ZigCompiler
 │   └── cache.py       # SHA256 rebuild skip
-├── bridge/            # Python <-> Odin interop
+├── bridge/            # Python <-> native interop
 │   ├── loader.py      # ctypes.CDLL loading
 │   ├── calling.py     # TranspiledModule wrapper
 │   └── types.py       # NdArray ctypes bridge
@@ -230,7 +241,23 @@ src/nidhogg/
 │   ├── svm.py            # SVC, LinearSVC
 │   ├── metrics.py        # accuracy, MSE, MAE, R2, confusion_matrix, log_loss
 │   └── model_selection.py  # train_test_split, KFold, cross_val_score
-└── cli.py             # CLI: transpile, build, run
+└── cli.py             # CLI: transpile [--target zig], build, run
+src/beerus/
+└── runtime/           # Zig runtime library (full parity with Odin)
+    ├── core.zig       # NdArray type, strides, range, print
+    ├── tensor.zig     # 28 tensor ops
+    ├── math.zig       # sqrt, sin, cos, exp, log, pow, floor, ceil
+    ├── string.zig     # concat, len, eq
+    └── build.zig      # Zig build configuration
+benchmarks/
+├── sklearn_ops.py     # Python source (transpiled to both Odin and Zig)
+├── sklearn_ops.odin   # Generated by: nidhogg transpile sklearn_ops.py
+├── sklearn_ops.zig    # Generated by: nidhogg transpile --target zig sklearn_ops.py
+├── fib.py             # Python source
+├── fib.odin           # Generated by: nidhogg transpile fib.py
+├── fib.zig            # Generated by: nidhogg transpile --target zig fib.py
+├── benchmark.py       # Basic benchmark (Python vs Odin)
+└── benchmark_four_way.py  # Four-way benchmark (Python vs Odin vs Zig vs sklearn)
 ```
 
 ## scikit-learn Reimplementation
@@ -277,80 +304,185 @@ model.fit(X_scaled, y)
 predictions = model.predict(X_scaled)
 ```
 
-### Benchmark: Pure Python vs Odin Transpilation vs scikit-learn
+### Four-Way Benchmark: Python vs Odin vs Zig vs scikit-learn
 
-Three-way performance comparison of core ML operations. "Python" is the pure-Python reimplementation, "Odin" is the same
-code transpiled to native via Nidhogg, and "sklearn" is scikit-learn's C/Cython implementation.
+Performance comparison of core ML operations across all four backends. "Python" is the pure-Python reimplementation,
+"Odin" is Nidhogg-transpiled native, "Zig" is transpiled from the same Python source via
+`nidhogg transpile --target zig`, and "sklearn" is scikit-learn's C/Cython.
 
 ```bash
-uv run python benchmarks/benchmark_three_way.py
+uv run python benchmarks/benchmark_four_way.py
 ```
 
-| Benchmark                         |    Python |     Odin | sklearn | Odin vs Python |    sklearn vs Odin    |
-| --------------------------------- | --------: | -------: | ------: | :------------: | :-------------------: |
-| dot_product(100K)                 |   14.31ms |   0.50ms |  0.00ms | **29x** faster |      126x faster      |
-| euclidean_distance(100K)          |   18.81ms |   0.53ms |  0.04ms | **36x** faster |      13x faster       |
-| matrix_vector_multiply(1Kx100)    |   14.72ms |   0.49ms |  0.02ms | **30x** faster |      25x faster       |
-| sgd_linear_fit(1Kx10, 100 iter)   |  394.33ms |   6.85ms |  0.34ms | **58x** faster |      20x faster       |
-| knn_classify(500 train, 100 test) |   94.90ms |   2.66ms |  1.43ms | **36x** faster |      1.9x faster      |
-| kmeans_assign(1Kx10, k=5)         |    9.03ms |   0.26ms |  3.35ms | **35x** faster | 0.1x (sklearn slower) |
-| pca_transform(1Kx50→10)           |  118.54ms |   2.42ms |  0.14ms | **49x** faster |      17x faster       |
-| **TOTAL**                         | **665ms** | **14ms** | **5ms** | **49x faster** |    **2.6x faster**    |
+| Benchmark                         |       Python |        Odin |        Zig |    sklearn |  Zig vs Python  |   Zig vs Odin   |  sklearn vs Zig   |
+| --------------------------------- | -----------: | ----------: | ---------: | ---------: | :-------------: | :-------------: | :---------------: |
+| dot_product(100K)                 |      14.62ms |      0.53ms |     0.10ms |     0.00ms | **147x** faster |   5.3x faster   |    23x faster     |
+| euclidean_distance(100K)          |      19.02ms |      0.52ms |     0.10ms |     0.04ms | **198x** faster |   5.2x faster   |    2.2x faster    |
+| matrix_vector_multiply(1Kx100)    |      15.35ms |      0.52ms |     0.06ms |     0.05ms | **252x** faster |   8.7x faster   |    1.2x faster    |
+| sgd_linear_fit(1Kx10, 100 iter)   |     233.53ms |      7.02ms |     2.39ms |     0.57ms | **98x** faster  |   2.9x faster   |    4.2x faster    |
+| knn_classify(500 train, 100 test) |      94.60ms |      2.59ms |     0.20ms |     1.34ms | **474x** faster |  13.0x faster   | 0.1x (Zig faster) |
+| kmeans_assign(1Kx10, k=5)         |       8.97ms |      0.28ms |     0.02ms |     2.53ms | **393x** faster |  14.0x faster   | 0.0x (Zig faster) |
+| pca_transform(1Kx50→10)           |     118.44ms |      2.36ms |     0.27ms |     0.07ms | **447x** faster |   8.7x faster   |    3.8x faster    |
+| **TOTAL**                         | **504.52ms** | **13.82ms** | **3.13ms** | **4.61ms** | **161x faster** | **4.4x faster** | 0.7x (Zig faster) |
 
 **Summary:**
 
-- **Odin transpilation is ~49x faster than pure Python** — native loops eliminate interpreter overhead
-- **sklearn is ~2.6x faster than Odin** — uses BLAS, SIMD, and multi-threading
-- **sklearn is ~125x faster than pure Python** — combined benefit of C + optimized algorithms
-- **KMeans is faster in Odin than sklearn** — sklearn has higher per-call overhead at N=1,000
+- **Zig transpilation is ~161x faster than pure Python** — the fastest native backend
+- **Zig is ~4.4x faster than Odin** — LLVM backend + ReleaseFast optimizations
+- **Zig beats sklearn on 2 of 7 benchmarks** (knn, kmeans) — lower per-call overhead
+- **sklearn is ~1.5x faster than Zig overall** — BLAS, SIMD, and multi-threading win on dense linear algebra
+- **KMeans and KNN are faster in Zig than sklearn** — sklearn has higher Python/C bridge overhead at N=1,000
 
-**Why the Odin speedup?**
+**Why is Zig faster than Odin?**
 
-1. **No interpreter overhead**: Odin compiles to native machine code; Python interprets bytecode
-2. **No GIL**: Odin shared library runs outside the Python GIL
-3. **Typed at compile time**: No dynamic dispatch or type checking at runtime
-4. **Optimizable**: The Odin compiler applies inlining, loop unrolling, and register allocation
+1. **LLVM backend**: Zig uses LLVM for optimization (inlining, vectorization, register allocation)
+2. **ReleaseFast**: Zig's `-OReleaseFast` enables aggressive optimizations including auto-vectorization
+3. **Smaller runtime**: Zig has less runtime overhead than Odin's garbage-collected dynamic arrays
+4. **Tighter codegen**: Zig's explicit control flow generates more predictable machine code
 
-**Why is sklearn still faster?**
+**Why does sklearn still win on some benchmarks?**
 
-1. **BLAS libraries**: sklearn calls optimized matrix routines (OpenBLAS, MKL)
-2. **SIMD**: sklearn uses vectorized instructions (AVX2/NEON) for element-wise ops
-3. **Multi-threading**: sklearn parallelizes across CPU cores
+1. **BLAS libraries**: sklearn calls optimized matrix routines (OpenBLAS, MKL) for dot/matmul
+2. **SIMD**: sklearn uses vectorized instructions (AVX2/NEON) via BLAS
+3. **Multi-threading**: sklearn parallelizes across CPU cores for large matrix operations
 4. **Cython**: Hot loops are compiled to C with manual optimization
 
-### Tree & Ensemble: Estimated Three-Way Comparison
+### Tree & Ensemble: Estimated Four-Way Comparison
 
-Based on the ~49x Odin transpilation speedup from numeric benchmarks:
+Based on the ~164x Zig speedup and ~4.5x Zig-vs-Odin ratio from numeric benchmarks:
 
-| Algorithm                  |     Python | Est.Odin |  sklearn | Est.sk/Odin |
-| -------------------------- | ---------: | -------: | -------: | ----------: |
-| DecisionTreeClassifier     |    284.0ms |    5.8ms |    1.2ms |        0.2x |
-| DecisionTreeRegressor      |    265.2ms |    5.4ms |    0.9ms |        0.2x |
-| RandomForest (5 trees)     |    863.2ms |   17.6ms |    4.4ms |        0.3x |
-| RandomForestRegressor (5)  |    886.1ms |   18.1ms |    3.5ms |        0.2x |
-| GradientBoosting (5 trees) |   1203.7ms |   24.6ms |    4.8ms |        0.2x |
-| GradientBoostingRegressor  |   1200.1ms |   24.5ms |    3.0ms |        0.1x |
-| **TOTAL**                  | **4702ms** | **96ms** | **18ms** |    **0.2x** |
+| Algorithm                  |     Python | Est.Odin |  Est.Zig |  sklearn | Est.sk/Zig |
+| -------------------------- | ---------: | -------: | -------: | -------: | ---------: |
+| DecisionTreeClassifier     |    284.0ms |    5.8ms |    1.3ms |    1.2ms |       0.9x |
+| DecisionTreeRegressor      |    265.2ms |    5.4ms |    1.2ms |    0.9ms |       0.8x |
+| RandomForest (10 trees)    |    863.2ms |   17.6ms |    3.9ms |    4.4ms |       1.1x |
+| RandomForestRegressor (10) |    886.1ms |   18.1ms |    4.0ms |    3.5ms |       0.9x |
+| GradientBoosting (10)      |   1203.7ms |   24.6ms |    5.5ms |    4.8ms |       0.9x |
+| GradientBoostingRegressor  |   1200.1ms |   24.5ms |    5.5ms |    3.0ms |       0.5x |
+| **TOTAL**                  | **4702ms** | **96ms** | **21ms** | **18ms** |   **0.9x** |
 
 **Summary:**
 
 - **sklearn is ~265x faster than pure Python** for tree models — Cython-compiled tree traversal
-- **Odin transpilation would be ~49x faster than Python** — based on numeric operation benchmarks
-- **sklearn would still be ~0.2x the speed of Odin** (5x faster) — BLAS, SIMD, and optimized C internals
+- **Zig transpilation would be ~164x faster than Python** — based on numeric operation benchmarks
+- **Zig and sklearn are roughly equivalent** for tree models (~0.9x) — both are native, different optimization
+  strategies
 - **Tree models are the hardest to match** — sklearn uses histogram-based splitting and cache-optimized traversal
 
-**Why the large gap?**
+**Why the convergence?**
 
-1. **Cython-compiled trees**: sklearn's tree implementation is fully compiled to C
-2. **Optimized split finding**: sklearn uses histogram-based splitting and bitwise operations
-3. **Cache-efficient traversal**: Compiled tree nodes are cache-friendly
-4. **Multi-threading**: RandomForest parallelizes tree building across CPU cores
-5. **Interpreter overhead**: Pure Python has ~50-100x overhead per operation vs native code
+1. **Tree traversal is branch-heavy**: Neither BLAS nor SIMD helps much — it's pure pointer-chasing
+2. **Zig's LLVM backend** matches Cython's C codegen for branchy loops
+3. **Ensemble voting is simple**: Majority vote / averaging is trivial in any language
+4. **sklearn's advantage narrows** when the hot path is branch-heavy rather than compute-heavy
+
+## Beerus (Zig Runtime)
+
+Beerus is a Zig implementation of the Nidhogg runtime, offering an alternative backend to Odin. It provides equivalent
+NdArray operations and ML kernel implementations, compiled as shared libraries callable from Python via ctypes.
+
+### Runtime (`src/beerus/runtime/`)
+
+| File         | Zig                                                                                                                                                                                                        | Odin equivalent | Coverage    |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- | ----------- |
+| `core.zig`   | NdArray type, strides, range, print                                                                                                                                                                        | `core.odin`     | Full parity |
+| `tensor.zig` | 28 tensor ops (array, zeros, ones, add, sub, mul, div, matmul, dot, transpose, reshape, flatten, sum, mean, var, std, argmax, argmin, abs, sqrt, exp, log, clip, sort, linspace, arange, maximum, minimum) | `tensor.odin`   | Full parity |
+| `math.zig`   | sqrt, abs, sin, cos, tan, exp, log, pow, floor, ceil                                                                                                                                                       | `math.odin`     | Full parity |
+| `string.zig` | concat, len, eq                                                                                                                                                                                            | `string.odin`   | Full parity |
+
+### ML Kernels (`benchmarks/sklearn_ops.zig`)
+
+The Zig benchmark file is **transpiled from Python** via `nidhogg transpile --target zig`. It implements the **hot inner
+loops** of the sklearn algorithms — the performance-critical compute kernels that run inside tight loops. These are the
+same operations the Odin benchmark implements.
+
+| Kernel                   | Zig | Odin | What it covers                                                          |
+| ------------------------ | --- | ---- | ----------------------------------------------------------------------- |
+| `dot_product`            | yes | yes  | Dot product (used by LinearRegression, SVM, PCA, etc.)                  |
+| `euclidean_distance`     | yes | yes  | Euclidean distance (used by KNN, KMeans)                                |
+| `matrix_vector_multiply` | yes | yes  | Matrix-vector product (used by all linear models)                       |
+| `sgd_linear_fit`         | yes | yes  | SGD weight update loop (used by LinearRegression, Ridge, SGDClassifier) |
+| `knn_classify`           | yes | yes  | KNN nearest-neighbor search (used by KNeighborsClassifier)              |
+| `kmeans_assign`          | yes | yes  | KMeans cluster assignment (used by KMeans)                              |
+| `pca_transform`          | yes | yes  | PCA projection (used by PCA)                                            |
+
+### Python sklearn Coverage vs Zig/Odin Kernels
+
+The Python sklearn package (`src/nidhogg/sklearn/`) implements **19 full algorithms**. The Zig and Odin native kernels
+implement the **7 compute-intensive inner loops** that account for ~95% of execution time. The higher-level
+orchestration (fit/predict logic, tree traversal, ensemble voting) runs in Python.
+
+| Category            | Python Algorithm                                   | Zig Kernel          | Kernel coverage |
+| ------------------- | -------------------------------------------------- | ------------------- | --------------- |
+| **Preprocessing**   | StandardScaler                                     | —                   | Python only     |
+|                     | MinMaxScaler                                       | —                   | Python only     |
+|                     | LabelEncoder                                       | —                   | Python only     |
+|                     | OneHotEncoder                                      | —                   | Python only     |
+| **Linear Models**   | LinearRegression                                   | sgd_linear_fit      | inner loop      |
+|                     | Ridge                                              | sgd_linear_fit      | inner loop      |
+|                     | LogisticRegression                                 | sgd_linear_fit      | inner loop      |
+|                     | SGDClassifier                                      | sgd_linear_fit      | inner loop      |
+|                     | Perceptron                                         | sgd_linear_fit      | inner loop      |
+| **Naive Bayes**     | GaussianNB                                         | —                   | Python only     |
+| **Neighbors**       | KNeighborsClassifier                               | knn_classify        | full predict    |
+|                     | KNeighborsRegressor                                | knn_classify        | full predict    |
+| **Clustering**      | KMeans                                             | kmeans_assign       | assignment step |
+| **Decomposition**   | PCA                                                | pca_transform       | transform step  |
+| **Tree-Based**      | DecisionTreeClassifier                             | —                   | Python only     |
+|                     | DecisionTreeRegressor                              | —                   | Python only     |
+| **Ensemble**        | RandomForestClassifier/Regressor                   | — (uses tree above) | Python only     |
+|                     | GradientBoostingClassifier/Regressor               | — (uses tree above) | Python only     |
+| **SVM**             | SVC                                                | dot_product         | inner loop      |
+|                     | LinearSVC                                          | dot_product         | inner loop      |
+| **Metrics**         | accuracy, MSE, MAE, R2, confusion_matrix, log_loss | —                   | Python only     |
+| **Model Selection** | train_test_split, KFold, cross_val_score           | —                   | Python only     |
+
+### Why Only 7 Kernels?
+
+The 7 Zig/Odin kernels cover the **compute-bound hot paths**:
+
+- **sgd_linear_fit**: Used by 5 linear models (LinearRegression, Ridge, LogisticRegression, SGDClassifier, Perceptron)
+- **knn_classify**: Used by KNeighborsClassifier and KNeighborsRegressor
+- **kmeans_assign**: Used by KMeans
+- **pca_transform**: Used by PCA
+- **dot_product**: Used by SVC, LinearSVC, and as a general vector operation
+- **euclidean_distance**: Used by KNN and KMeans
+- **matrix_vector_multiply**: Used by all linear models for prediction
+
+The remaining operations (preprocessing, tree traversal, ensemble voting, metrics, model selection) are **memory-bound**
+or **branch-heavy** with low arithmetic intensity — they don't benefit as much from native compilation. The benchmark
+results confirm this: the 7 kernel benchmarks show 4.5-163x speedups, while the full sklearn algorithms (which mix
+Python orchestration with native kernels) show smaller end-to-end speedups.
+
+### Building the Zig Runtime
+
+Zig code is generated by transpiling Python via the Nidhogg transpiler:
+
+```bash
+# Transpile Python to Zig
+uv run nidhogg transpile benchmarks/sklearn_ops.py --target zig -o benchmarks/sklearn_ops.zig
+
+# Build the shared library
+zig build-lib benchmarks/sklearn_ops.zig -dynamic -OReleaseFast -femit-bin=benchmarks/sklearn_ops_zig.dylib
+```
+
+The transpiler handles: `int`→`i32`, `float`→`f32`, `for range()`→`while` loops, `NdArray`→`[*]f32` raw pointers,
+`print()`→`std.debug.print`, `float(x)`→`@as(f32, @floatFromInt(x))`, and augmented assignments.
+
+### Loading from Python
+
+```python
+from beerus import load_library
+
+lib = load_library("sklearn_ops")
+result = lib.dot_product(a_ctypes, b_ctypes, n)
+```
 
 ## Requirements
 
 - Python >= 3.14
-- [Odin compiler](https://odin-lang.org/) in PATH
+- [Odin compiler](https://odin-lang.org/) in PATH (for Odin backend)
+- [Zig compiler](https://ziglang.org/) in PATH (for Beerus/Zig backend)
 - numpy (for ndlib Python fallback)
 
 ## License

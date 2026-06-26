@@ -3,7 +3,7 @@ from __future__ import annotations
 import ast
 
 from .type_inferrer import TypeInferrer
-from .type_map import python_type_annotation_to_odin
+from .type_map import python_type_annotation_to_odin, python_type_annotation_to_zig
 
 
 class OdinCodegen:
@@ -142,9 +142,9 @@ class OdinCodegen:
         params = self._emit_params(node.args)
         return_type = self._emit_return_type(node.returns)
         if name != "main":
-            self._emit(f"@(export)")
+            self._emit("@(export)")
         if name in self._recursive_funcs:
-            self._emit(f"@(forward)")
+            self._emit("@(forward)")
         self._emit(f"{name} :: proc({params}){return_type} {{")
         self.indent_level += 1
         for stmt in node.body:
@@ -192,7 +192,7 @@ class OdinCodegen:
         params = self._emit_params(node.args)
         return_type = self._emit_return_type(node.returns)
         if name != "main":
-            self._emit(f"@(export)")
+            self._emit("@(export)")
         self._emit(f"{name} :: proc({params}){return_type} {{")
         self.indent_level += 1
         for stmt in node.body:
@@ -320,6 +320,10 @@ class OdinCodegen:
                     op = "=" if target.id in self._declared_vars else ":="
                     self._emit(f"{target.id} {op} {val}")
                     self._declared_vars.add(target.id)
+                elif isinstance(target, ast.Subscript):
+                    val = self._emit_expr(node.value)
+                    target_str = self._emit_expr(target)
+                    self._emit(f"{target_str} = {val}")
 
     def _emit_stmt_AugAssign(self, node: ast.AugAssign) -> None:
         target = self._emit_expr(node.target)
@@ -483,11 +487,9 @@ class OdinCodegen:
     def _emit_expr_BinOp(self, node: ast.BinOp) -> str:
         if isinstance(node.op, ast.Mult):
             if isinstance(node.left, ast.List) and len(node.left.elts) == 1:
-                elem = self._emit_expr(node.left.elts[0])
                 count = self._emit_expr(node.right)
                 return f"make([dynamic]f32, {count})"
             if isinstance(node.right, ast.List) and len(node.right.elts) == 1:
-                elem = self._emit_expr(node.right.elts[0])
                 count = self._emit_expr(node.left)
                 return f"make([dynamic]f32, {count})"
         left = self._emit_expr(node.left)
@@ -673,11 +675,15 @@ class OdinCodegen:
 
     def _emit_expr_List(self, node: ast.List) -> str:
         elts = ", ".join(self._emit_expr(e) for e in node.elts)
-        return f"{{ {elts} }}"
+        return f"&.{{ {elts} }}"
+
+    def _emit_expr_Set(self, node: ast.Set) -> str:
+        elts = ", ".join(self._emit_expr(e) for e in node.elts)
+        return f"&.{{ {elts} }}"
 
     def _emit_expr_Tuple(self, node: ast.Tuple) -> str:
         elts = ", ".join(self._emit_expr(e) for e in node.elts)
-        return f"{{ {elts} }}"
+        return f".{{ {elts} }}"
 
     def _emit_expr_Dict(self, node: ast.Dict) -> str:
         pairs = []
@@ -742,6 +748,495 @@ class OdinCodegen:
         return mapping.get(type(op), "?")
 
     def _cmpop_to_odin(self, op: ast.cmpop) -> str:
+        mapping = {
+            ast.Eq: "==",
+            ast.NotEq: "!=",
+            ast.Lt: "<",
+            ast.LtE: "<=",
+            ast.Gt: ">",
+            ast.GtE: ">=",
+        }
+        return mapping.get(type(op), "==")
+
+
+class ZigCodegen:
+    def __init__(self, source_file: str = "<string>"):
+        self.source_file = source_file
+        self.lines: list[str] = []
+        self.indent_level = 0
+        self.inferrer = TypeInferrer()
+        self._has_main = False
+        self._known_classes: set[str] = set()
+        self._class_methods: dict[str, set[str]] = {}
+        self._declared_vars: set[str] = set()
+        self._mutable_vars: set[str] = set()
+        self._numpy_aliases: set[str] = set()
+        self._func_nodes: dict[str, ast.FunctionDef] = {}
+        self._func_calls: dict[str, set[str]] = {}
+        self._recursive_funcs: set[str] = set()
+        self._current_func: str = ""
+        self._is_method: bool = False
+        self._loop_counter = 0
+        self._int_vars: set[str] = set()
+
+    def generate(self, tree: ast.Module) -> str:
+        self.inferrer.infer_module(tree)
+
+        for node in ast.iter_child_nodes(tree):
+            if isinstance(node, ast.ClassDef):
+                self._known_classes.add(node.name)
+                methods = set()
+                for item in node.body:
+                    if isinstance(item, ast.FunctionDef) and item.name != "__init__":
+                        methods.add(item.name)
+                self._class_methods[node.name] = methods
+
+        for node in ast.iter_child_nodes(tree):
+            if isinstance(node, ast.FunctionDef):
+                self._func_nodes[node.name] = node
+
+        self.lines.append('const std = @import("std");')
+        self.lines.append("")
+
+        self._process_imports(tree)
+
+        for node in ast.iter_child_nodes(tree):
+            if isinstance(node, ast.FunctionDef):
+                self._emit_function(node)
+            elif isinstance(node, ast.ClassDef):
+                self._emit_class(node)
+
+        return "\n".join(self.lines)
+
+    def _emit(self, text: str):
+        self.lines.append("    " * self.indent_level + text)
+
+    def _process_imports(self, tree: ast.Module) -> None:
+        pass
+
+    def _emit_function(self, node: ast.FunctionDef) -> None:
+        self._declared_vars = set()
+        self._mutable_vars = set()
+        self._loop_counter = 0
+        name = node.name
+        self._current_func = name
+        for arg in node.args.args:
+            self._declared_vars.add(arg.arg)
+        self._scan_mutations(node.body)
+        params = self._emit_params(node.args)
+        return_type = self._emit_return_type(node.returns)
+        if name != "main":
+            self._emit(f"export fn {name}({params}){return_type} {{")
+        else:
+            self._emit(f"pub fn {name}() !void {{")
+        self.indent_level += 1
+        for stmt in node.body:
+            self._emit_stmt(stmt)
+        self.indent_level -= 1
+        self._emit("}")
+        self._emit("")
+
+    def _scan_mutations(self, body: list[ast.stmt]) -> None:
+        decl_count: dict[str, int] = {}
+        self._scan_decls_and_assigns(body, decl_count)
+        for name, count in decl_count.items():
+            if count > 1:
+                self._mutable_vars.add(name)
+
+    def _scan_decls_and_assigns(self, body: list[ast.stmt], decl_count: dict[str, int]) -> None:
+        for stmt in body:
+            if isinstance(stmt, ast.Assign):
+                for target in stmt.targets:
+                    if isinstance(target, ast.Name):
+                        decl_count[target.id] = decl_count.get(target.id, 0) + 1
+                    elif isinstance(target, ast.Subscript):
+                        if isinstance(target.value, ast.Name):
+                            self._mutable_vars.add(target.value.id)
+            elif isinstance(stmt, ast.AnnAssign):
+                if isinstance(stmt.target, ast.Name):
+                    decl_count[stmt.target.id] = decl_count.get(stmt.target.id, 0) + 1
+            elif isinstance(stmt, ast.AugAssign):
+                if isinstance(stmt.target, ast.Name):
+                    self._mutable_vars.add(stmt.target.id)
+                elif isinstance(stmt.target, ast.Subscript):
+                    if isinstance(stmt.target.value, ast.Name):
+                        self._mutable_vars.add(stmt.target.value.id)
+            elif isinstance(stmt, (ast.If, ast.While)):
+                self._scan_decls_and_assigns(stmt.body, decl_count)
+                self._scan_decls_and_assigns(stmt.orelse, decl_count)
+            elif isinstance(stmt, ast.For):
+                self._scan_decls_and_assigns(stmt.body, decl_count)
+
+    def _emit_class(self, node: ast.ClassDef) -> None:
+        name = node.name
+        fields: list[tuple[str, str]] = []
+        methods: list[ast.FunctionDef] = []
+
+        for item in node.body:
+            if isinstance(item, ast.FunctionDef):
+                if item.name == "__init__":
+                    for arg in item.args.args:
+                        if arg.arg != "self" and arg.annotation:
+                            zig_type = python_type_annotation_to_zig(arg.annotation)
+                            fields.append((arg.arg, zig_type))
+                else:
+                    methods.append(item)
+
+        self._emit(f"const {name} = struct {{")
+        self.indent_level += 1
+        for fname, ftype in fields:
+            self._emit(f"{fname}: {ftype},")
+        self.indent_level -= 1
+        self._emit("};")
+        self._emit("")
+
+        for method in methods:
+            self._emit_method(method, name)
+
+    def _emit_method(self, node: ast.FunctionDef, class_name: str) -> None:
+        name = f"{class_name}_{node.name}"
+        self._declared_vars = set()
+        self._current_func = name
+        self._is_method = True
+        for arg in node.args.args:
+            self._declared_vars.add(arg.arg)
+        params = self._emit_method_params(node.args, class_name)
+        return_type = self._emit_return_type(node.returns)
+        self._emit(f"fn {name}({params}){return_type} {{")
+        self.indent_level += 1
+        for stmt in node.body:
+            self._emit_stmt(stmt)
+        self.indent_level -= 1
+        self._emit("}")
+        self._emit("")
+        self._is_method = False
+
+    def _emit_stmt(self, node: ast.AST) -> None:
+        handler = getattr(self, f"_emit_stmt_{type(node).__name__}", None)
+        if handler:
+            handler(node)
+        else:
+            self._emit(f"// TODO: unhandled {type(node).__name__}")
+
+    def _emit_stmt_Assign(self, node: ast.Assign) -> None:
+        for target in node.targets:
+            if isinstance(target, ast.Name):
+                val = self._emit_expr(node.value)
+                if target.id in self._declared_vars:
+                    self._emit(f"{target.id} = {val};")
+                    self._mutable_vars.add(target.id)
+                else:
+                    kw = "const" if target.id not in self._mutable_vars else "var"
+                    self._emit(f"{kw} {target.id} = {val};")
+                    self._declared_vars.add(target.id)
+            elif isinstance(target, ast.Subscript):
+                val = self._emit_expr(node.value)
+                target_str = self._emit_expr(target)
+                if isinstance(node.value, ast.Name) and node.value.id in self._int_vars:
+                    self._emit(f"{target_str} = @as(f32, @floatFromInt({val}));")
+                else:
+                    self._emit(f"{target_str} = {val};")
+
+    def _emit_stmt_AugAssign(self, node: ast.AugAssign) -> None:
+        target = self._emit_expr(node.target)
+        op = self._binop_to_zig(node.op)
+        val = self._emit_expr(node.value)
+        if isinstance(node.target, ast.Name):
+            self._mutable_vars.add(node.target.id)
+        self._emit(f"{target} {op}= {val};")
+
+    def _emit_stmt_AnnAssign(self, node: ast.AnnAssign) -> None:
+        if isinstance(node.target, ast.Name) and node.value:
+            name = node.target.id
+            zig_type = python_type_annotation_to_zig(node.annotation)
+            val = self._emit_expr(node.value)
+            kw = "const" if name not in self._mutable_vars else "var"
+            self._emit(f"{kw} {name}: {zig_type} = {val};")
+            self._declared_vars.add(name)
+            if zig_type == "i32":
+                self._int_vars.add(name)
+        elif isinstance(node.target, ast.Name):
+            name = node.target.id
+            zig_type = python_type_annotation_to_zig(node.annotation)
+            default = self._zig_default(zig_type)
+            kw = "const" if name not in self._mutable_vars else "var"
+            self._emit(f"{kw} {name}: {zig_type} = {default};")
+            self._declared_vars.add(name)
+            if zig_type == "i32":
+                self._int_vars.add(name)
+
+    def _zig_default(self, zig_type: str) -> str:
+        defaults = {
+            "i32": "0",
+            "f32": "0.0",
+            "bool": "false",
+            "[]const u8": '""',
+            "null": "null",
+        }
+        if zig_type in defaults:
+            return defaults[zig_type]
+        if zig_type.startswith("[]"):
+            return "&[_]{}"
+        if zig_type.startswith("?"):
+            return "null"
+        return "undefined"
+
+    def _emit_stmt_If(self, node: ast.If) -> None:
+        test = self._emit_expr(node.test)
+        self._emit(f"if ({test}) {{")
+        self.indent_level += 1
+        for stmt in node.body:
+            self._emit_stmt(stmt)
+        self.indent_level -= 1
+        if node.orelse:
+            if len(node.orelse) == 1 and isinstance(node.orelse[0], ast.If):
+                self._emit("} else ")
+                self._emit_stmt_If(node.orelse[0])
+            else:
+                self._emit("} else {")
+                self.indent_level += 1
+                for stmt in node.orelse:
+                    self._emit_stmt(stmt)
+                self.indent_level -= 1
+                self._emit("}")
+        else:
+            self._emit("}")
+
+    def _emit_stmt_While(self, node: ast.While) -> None:
+        test = self._emit_expr(node.test)
+        self._emit(f"while ({test}) {{")
+        self.indent_level += 1
+        for stmt in node.body:
+            self._emit_stmt(stmt)
+        self.indent_level -= 1
+        self._emit("}")
+
+    def _emit_stmt_For(self, node: ast.For) -> None:
+        target = self._emit_expr(node.target)
+        if isinstance(node.iter, ast.Call):
+            func = node.iter.func
+            if isinstance(func, ast.Name) and func.id == "range":
+                args = node.iter.args
+                if len(args) == 1:
+                    n = self._emit_expr(args[0])
+                    if target == "_":
+                        self._loop_counter += 1
+                        target = f"_iter{self._loop_counter}"
+                    if target not in self._declared_vars:
+                        self._emit(f"var {target}: i32 = 0;")
+                        self._declared_vars.add(target)
+                    else:
+                        self._emit(f"{target} = 0;")
+                    self._emit(f"while ({target} < {n}) : ({target} += 1) {{")
+                elif len(args) == 2:
+                    start = self._emit_expr(args[0])
+                    end = self._emit_expr(args[1])
+                    if target == "_":
+                        self._loop_counter += 1
+                        target = f"_iter{self._loop_counter}"
+                    if target not in self._declared_vars:
+                        self._emit(f"var {target}: i32 = {start};")
+                        self._declared_vars.add(target)
+                    else:
+                        self._emit(f"{target} = {start};")
+                    self._emit(f"while ({target} < {end}) : ({target} += 1) {{")
+                else:
+                    self._emit(f"for ({target}) |item| {{")
+            else:
+                iter_expr = self._emit_expr(node.iter)
+                self._emit(f"for ({iter_expr}) |{target}| {{")
+        else:
+            iter_expr = self._emit_expr(node.iter)
+            self._emit(f"for ({iter_expr}) |{target}| {{")
+        self.indent_level += 1
+        for stmt in node.body:
+            self._emit_stmt(stmt)
+        self.indent_level -= 1
+        self._emit("}")
+
+    def _emit_stmt_Return(self, node: ast.Return) -> None:
+        if node.value:
+            val = self._emit_expr(node.value)
+            self._emit(f"return {val};")
+        else:
+            self._emit("return;")
+
+    def _emit_stmt_Expr(self, node: ast.Expr) -> None:
+        expr = self._emit_expr(node.value)
+        self._emit(f"{expr};")
+
+    def _emit_stmt_Pass(self, node: ast.Pass) -> None:
+        self._emit("_ = 0;")
+
+    def _emit_stmt_Break(self, node: ast.Break) -> None:
+        self._emit("break;")
+
+    def _emit_stmt_Continue(self, node: ast.Continue) -> None:
+        self._emit("continue;")
+
+    def _emit_expr(self, node: ast.AST) -> str:
+        handler = getattr(self, f"_emit_expr_{type(node).__name__}", None)
+        if handler:
+            return handler(node)
+        return f"/* TODO: {type(node).__name__} */"
+
+    def _emit_expr_Constant(self, node: ast.Constant) -> str:
+        v = node.value
+        if isinstance(v, bool):
+            return "true" if v else "false"
+        if isinstance(v, str):
+            return f'"{v}"'
+        if isinstance(v, int):
+            return str(v)
+        if isinstance(v, float):
+            return str(v)
+        if v is None:
+            return "null"
+        return str(v)
+
+    def _emit_expr_Name(self, node: ast.Name) -> str:
+        name_map = {"True": "true", "False": "false", "None": "null"}
+        name = name_map.get(node.id, node.id)
+        if self._is_method and node.id == "self":
+            return "self.*"
+        return name
+
+    def _emit_expr_BinOp(self, node: ast.BinOp) -> str:
+        left = self._emit_expr(node.left)
+        right = self._emit_expr(node.right)
+        if isinstance(node.op, ast.MatMult):
+            return f"matmul_f32({left}, {right})"
+        op = self._binop_to_zig(node.op)
+        if op == "**":
+            return f"std.math.pow(f32, {left}, {right})"
+        return f"({left} {op} {right})"
+
+    def _emit_expr_UnaryOp(self, node: ast.UnaryOp) -> str:
+        operand = self._emit_expr(node.operand)
+        if isinstance(node.op, ast.USub):
+            return f"-{operand}"
+        if isinstance(node.op, ast.UAdd):
+            return f"+{operand}"
+        if isinstance(node.op, ast.Not):
+            return f"!{operand}"
+        return operand
+
+    def _emit_expr_BoolOp(self, node: ast.BoolOp) -> str:
+        op = " and " if isinstance(node.op, ast.And) else " or "
+        parts = [self._emit_expr(v) for v in node.values]
+        return f"({op.join(parts)})"
+
+    def _emit_expr_Compare(self, node: ast.Compare) -> str:
+        left = self._emit_expr(node.left)
+        parts = []
+        for op, comparator in zip(node.ops, node.comparators):
+            right = self._emit_expr(comparator)
+            parts.append(f"({left} {self._cmpop_to_zig(op)} {right})")
+            left = right
+        if len(parts) == 1:
+            return parts[0]
+        return "(" + " and ".join(parts) + ")"
+
+    def _emit_expr_Call(self, node: ast.Call) -> str:
+        func = node.func
+        func_name = self._emit_expr(func)
+        args = ", ".join(self._emit_expr(a) for a in node.args)
+
+        if isinstance(func, ast.Attribute):
+            if isinstance(func.value, ast.Name):
+                obj = func.value.id
+                method_name = func.attr
+                if obj in self._known_classes:
+                    return f"{obj}_{method_name}({args})"
+
+        builtin_map = {
+            "print": "std.debug.print",
+            "range": "range",
+            "float": "@as(f32, @floatFromInt",
+            "int": "@as(i32, @intFromFloat",
+        }
+
+        if func_name in builtin_map:
+            func_name = builtin_map[func_name]
+            if func_name.startswith("@as(f32, @floatFromInt"):
+                return f"@as(f32, @floatFromInt({args}))"
+            if func_name.startswith("@as(i32, @intFromFloat"):
+                return f"@as(i32, @intFromFloat({args}))"
+
+        if func_name == "std.debug.print":
+            if args:
+                return f'std.debug.print("{{d}}\\n", .{{{args}}})'
+            return "std.debug.print(\"\\n\", .{})"
+
+        return f"{func_name}({args})"
+
+    def _emit_expr_Subscript(self, node: ast.Subscript) -> str:
+        value = self._emit_expr(node.value)
+        sl = self._emit_expr(node.slice)
+        return f"{value}[@intCast({sl})]"
+
+    def _emit_expr_Attribute(self, node: ast.Attribute) -> str:
+        value = self._emit_expr(node.value)
+        if node.attr == "flat":
+            return value
+        return f"{value}.{node.attr}"
+
+    def _emit_expr_List(self, node: ast.List) -> str:
+        elts = ", ".join(self._emit_expr(e) for e in node.elts)
+        return f"&.{{ {elts} }}"
+
+    def _emit_expr_Tuple(self, node: ast.Tuple) -> str:
+        elts = ", ".join(self._emit_expr(e) for e in node.elts)
+        return f".{{ {elts} }}"
+
+    def _emit_params(self, args: ast.arguments) -> str:
+        params = []
+        for arg in args.args:
+            if arg.annotation:
+                zig_type = python_type_annotation_to_zig(arg.annotation)
+                params.append(f"{arg.arg}: {zig_type}")
+            else:
+                params.append(f"{arg.arg}: anytype")
+        return ", ".join(params)
+
+    def _emit_method_params(self, args: ast.arguments, class_name: str) -> str:
+        params = []
+        for i, arg in enumerate(args.args):
+            if i == 0 and arg.arg == "self":
+                params.append(f"self: *{class_name}")
+            elif arg.annotation:
+                zig_type = python_type_annotation_to_zig(arg.annotation)
+                params.append(f"{arg.arg}: {zig_type}")
+            else:
+                params.append(f"{arg.arg}: anytype")
+        return ", ".join(params)
+
+    def _emit_return_type(self, returns: ast.expr | None) -> str:
+        if returns is None:
+            return " void"
+        zig_type = python_type_annotation_to_zig(returns)
+        if zig_type == "null":
+            return " void"
+        return f" {zig_type}"
+
+    def _binop_to_zig(self, op: ast.operator) -> str:
+        mapping = {
+            ast.Add: "+",
+            ast.Sub: "-",
+            ast.Mult: "*",
+            ast.Div: "/",
+            ast.FloorDiv: "/",
+            ast.Mod: "%",
+            ast.Pow: "**",
+            ast.LShift: "<<",
+            ast.RShift: ">>",
+            ast.BitAnd: "&",
+            ast.BitOr: "|",
+            ast.BitXor: "^",
+        }
+        return mapping.get(type(op), "?")
+
+    def _cmpop_to_zig(self, op: ast.cmpop) -> str:
         mapping = {
             ast.Eq: "==",
             ast.NotEq: "!=",

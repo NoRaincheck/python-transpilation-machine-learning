@@ -42,10 +42,9 @@ def sgd_linear_fit(
 
 
 def knn_classify(
-    X_train: NdArray, y_train: NdArray, X_test: NdArray,
+    X_train: NdArray, y_train: NdArray, X_test: NdArray, result: NdArray,
     n_train: int, n_test: int, n_features: int
-) -> NdArray:
-    result: NdArray = ndlib.zeros({n_test})
+) -> None:
     for i in range(n_test):
         best_d: float = 1000000.0
         best_label: float = 0.0
@@ -58,14 +57,12 @@ def knn_classify(
                 best_d = d
                 best_label = y_train[t]
         result[i] = best_label
-    return result
 
 
 def kmeans_assign(
-    X: NdArray, centers: NdArray,
+    X: NdArray, centers: NdArray, labels: NdArray,
     n_samples: int, n_features: int, k: int
-) -> NdArray:
-    labels: NdArray = ndlib.zeros({n_samples})
+) -> None:
     for i in range(n_samples):
         best_c: int = 0
         best_d: float = 1000000.0
@@ -78,39 +75,18 @@ def kmeans_assign(
                 best_d = d
                 best_c = c
         labels[i] = best_c
-    return labels
-
-
-def kmeans_update_centers(
-    X: NdArray, labels: NdArray,
-    n_samples: int, n_features: int, k: int
-) -> NdArray:
-    centers: NdArray = ndlib.zeros({k * n_features})
-    counts: NdArray = ndlib.zeros({k})
-    for i in range(n_samples):
-        c: int = labels[i]
-        counts[c] = counts[c] + 1.0
-        for j in range(n_features):
-            centers[c * n_features + j] = centers[c * n_features + j] + X[i * n_features + j]
-    for c in range(k):
-        if counts[c] > 0.0:
-            for j in range(n_features):
-                centers[c * n_features + j] = centers[c * n_features + j] / counts[c]
-    return centers
 
 
 def pca_transform(
-    X: NdArray, components: NdArray, mean: NdArray,
+    X: NdArray, components: NdArray, mean: NdArray, result: NdArray,
     n_samples: int, n_features: int, n_components: int
-) -> NdArray:
-    result: NdArray = ndlib.zeros({n_samples * n_components})
+) -> None:
     for i in range(n_samples):
         for c in range(n_components):
             s: float = 0.0
             for j in range(n_features):
                 s = s + (X[i * n_features + j] - mean[j]) * components[c * n_features + j]
             result[i * n_components + c] = s
-    return result
 
 
 def main() -> None:
