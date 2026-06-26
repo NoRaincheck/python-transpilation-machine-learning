@@ -20,7 +20,7 @@ def main() -> None:
     x = ndlib.transpose(a)
 """
     result = transpile(source)
-    assert "tensor.transpose_f32" in result
+    assert "nidhogg_runtime.transpose_f32" in result
 
 
 def test_ndlib_sum_codegen():
@@ -31,7 +31,7 @@ def main() -> None:
     x = ndlib.sum(a)
 """
     result = transpile(source)
-    assert "tensor.sum_f32" in result
+    assert "nidhogg_runtime.sum_f32" in result
 
 
 def test_ndlib_mean_codegen():
@@ -42,7 +42,7 @@ def main() -> None:
     x = ndlib.mean(a)
 """
     result = transpile(source)
-    assert "tensor.mean_f32" in result
+    assert "nidhogg_runtime.mean_f32" in result
 
 
 def test_ndlib_var_codegen():
@@ -53,7 +53,7 @@ def main() -> None:
     x = ndlib.var(a)
 """
     result = transpile(source)
-    assert "tensor.var_f32" in result
+    assert "nidhogg_runtime.var_f32" in result
 
 
 def test_ndlib_std_codegen():
@@ -64,7 +64,7 @@ def main() -> None:
     x = ndlib.std(a)
 """
     result = transpile(source)
-    assert "tensor.std_f32" in result
+    assert "nidhogg_runtime.std_f32" in result
 
 
 def test_ndlib_argmax_codegen():
@@ -75,7 +75,7 @@ def main() -> None:
     x = ndlib.argmax(a)
 """
     result = transpile(source)
-    assert "tensor.argmax_f32" in result
+    assert "nidhogg_runtime.argmax_f32" in result
 
 
 def test_ndlib_argmin_codegen():
@@ -86,7 +86,7 @@ def main() -> None:
     x = ndlib.argmin(a)
 """
     result = transpile(source)
-    assert "tensor.argmin_f32" in result
+    assert "nidhogg_runtime.argmin_f32" in result
 
 
 def test_ndlib_abs_codegen():
@@ -97,7 +97,7 @@ def main() -> None:
     x = ndlib.abs(a)
 """
     result = transpile(source)
-    assert "tensor.abs_f32" in result
+    assert "nidhogg_runtime.abs_f32" in result
 
 
 def test_ndlib_sqrt_codegen():
@@ -108,7 +108,7 @@ def main() -> None:
     x = ndlib.sqrt(a)
 """
     result = transpile(source)
-    assert "tensor.sqrt_f32" in result
+    assert "nidhogg_runtime.sqrt_f32" in result
 
 
 def test_ndlib_exp_codegen():
@@ -119,7 +119,7 @@ def main() -> None:
     x = ndlib.exp(a)
 """
     result = transpile(source)
-    assert "tensor.exp_f32" in result
+    assert "nidhogg_runtime.exp_f32" in result
 
 
 def test_ndlib_log_codegen():
@@ -130,7 +130,7 @@ def main() -> None:
     x = ndlib.log(a)
 """
     result = transpile(source)
-    assert "tensor.log_f32" in result
+    assert "nidhogg_runtime.log_f32" in result
 
 
 def test_ndlib_clip_codegen():
@@ -141,7 +141,7 @@ def main() -> None:
     x = ndlib.clip(a, 0.0, 1.0)
 """
     result = transpile(source)
-    assert "tensor.clip_f32" in result
+    assert "nidhogg_runtime.clip_f32" in result
 
 
 def test_ndlib_where_codegen():
@@ -152,7 +152,7 @@ def main() -> None:
     x = ndlib.where(cond, a, b)
 """
     result = transpile(source)
-    assert "tensor.where_f32" in result
+    assert "nidhogg_runtime.where_f32" in result
 
 
 def test_ndlib_sort_codegen():
@@ -163,7 +163,7 @@ def main() -> None:
     x = ndlib.sort(a)
 """
     result = transpile(source)
-    assert "tensor.sort_f32" in result
+    assert "nidhogg_runtime.sort_f32" in result
 
 
 def test_ndlib_argsort_codegen():
@@ -174,7 +174,7 @@ def main() -> None:
     x = ndlib.argsort(a)
 """
     result = transpile(source)
-    assert "tensor.argsort_f32" in result
+    assert "nidhogg_runtime.argsort_f32" in result
 
 
 def test_ndlib_linspace_codegen():
@@ -185,7 +185,7 @@ def main() -> None:
     x = ndlib.linspace(0.0, 1.0, 10)
 """
     result = transpile(source)
-    assert "tensor.linspace_f32" in result
+    assert "nidhogg_runtime.linspace_f32" in result
 
 
 def test_ndlib_arange_codegen():
@@ -196,7 +196,7 @@ def main() -> None:
     x = ndlib.arange(0.0, 10.0, 1.0)
 """
     result = transpile(source)
-    assert "tensor.arange_f32" in result
+    assert "nidhogg_runtime.arange_f32" in result
 
 
 def test_ndlib_random_uniform_codegen():
@@ -207,7 +207,7 @@ def main() -> None:
     x = ndlib.random_uniform(100)
 """
     result = transpile(source)
-    assert "tensor.random_uniform_f32" in result
+    assert "nidhogg_runtime.random_uniform_f32" in result
 
 
 def test_ndlib_random_normal_codegen():
@@ -218,7 +218,7 @@ def main() -> None:
     x = ndlib.random_normal(100)
 """
     result = transpile(source)
-    assert "tensor.random_normal_f32" in result
+    assert "nidhogg_runtime.random_normal_f32" in result
 
 
 def test_ndlib_minimum_codegen():
@@ -229,7 +229,7 @@ def main() -> None:
     x = ndlib.minimum(a, b)
 """
     result = transpile(source)
-    assert "tensor.minimum_f32" in result
+    assert "nidhogg_runtime.minimum_f32" in result
 
 
 def test_ndlib_add_codegen():
@@ -240,7 +240,7 @@ def main() -> None:
     x = ndlib.add(a, b)
 """
     result = transpile(source)
-    assert "tensor.add_f32" in result
+    assert "nidhogg_runtime.add_f32" in result
 
 
 def test_ndlib_subtract_codegen():
@@ -251,7 +251,7 @@ def main() -> None:
     x = ndlib.subtract(a, b)
 """
     result = transpile(source)
-    assert "tensor.sub_f32" in result
+    assert "nidhogg_runtime.sub_f32" in result
 
 
 def test_ndlib_multiply_codegen():
@@ -262,7 +262,7 @@ def main() -> None:
     x = ndlib.multiply(a, b)
 """
     result = transpile(source)
-    assert "tensor.mul_f32" in result
+    assert "nidhogg_runtime.mul_f32" in result
 
 
 def test_ndlib_divide_codegen():
@@ -273,7 +273,7 @@ def main() -> None:
     x = ndlib.divide(a, b)
 """
     result = transpile(source)
-    assert "tensor.div_f32" in result
+    assert "nidhogg_runtime.div_f32" in result
 
 
 def test_ndlib_flatten_codegen():
@@ -284,7 +284,7 @@ def main() -> None:
     x = ndlib.flatten(a)
 """
     result = transpile(source)
-    assert "tensor.flatten_f32" in result
+    assert "nidhogg_runtime.flatten_f32" in result
 
 
 def test_ndlib_reshape_codegen():
@@ -295,7 +295,7 @@ def main() -> None:
     x = ndlib.reshape(a, {3, 4})
 """
     result = transpile(source)
-    assert "tensor.reshape_f32" in result
+    assert "nidhogg_runtime.reshape_f32" in result
 
 
 def test_matmul_operator_codegen():
@@ -306,7 +306,7 @@ def main() -> None:
     x = a @ b
 """
     result = transpile(source)
-    assert "tensor.matmul_f32(a, b)" in result
+    assert "nidhogg_runtime.matmul_f32(a, b)" in result
 
 
 class TestNdlibPython:

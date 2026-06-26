@@ -18,6 +18,12 @@ class OdinCodegen:
         self._class_methods: dict[str, set[str]] = {}
         self._declared_vars: set[str] = set()
         self._numpy_aliases: set[str] = set()
+        self._func_nodes: dict[str, ast.FunctionDef] = {}
+        self._func_calls: dict[str, set[str]] = {}
+        self._recursive_funcs: set[str] = set()
+        self._current_func: str = ""
+        self._runtime_import_path: str = "nidhogg_runtime"
+        self._is_method: bool = False
 
     def generate(self, tree: ast.Module) -> str:
         self.inferrer.infer_module(tree)
@@ -31,10 +37,19 @@ class OdinCodegen:
                         methods.add(item.name)
                 self._class_methods[node.name] = methods
 
+        for node in ast.iter_child_nodes(tree):
+            if isinstance(node, ast.FunctionDef):
+                self._func_nodes[node.name] = node
+
+        self._analyze_recursion()
+
         pkg_name = self.source_file.removesuffix(".py").replace("-", "_").replace(".", "_")
         self.lines.append(f"package {pkg_name}\n")
 
         self._process_imports(tree)
+
+        if self._recursive_funcs:
+            self._emit_forward_declarations()
 
         for node in ast.iter_child_nodes(tree):
             if isinstance(node, ast.FunctionDef):
@@ -48,6 +63,95 @@ class OdinCodegen:
 
     def _class_has_method(self, class_name: str, method_name: str) -> bool:
         return method_name in self._class_methods.get(class_name, set())
+
+    def _analyze_recursion(self) -> None:
+        for name, node in self._func_nodes.items():
+            self._func_calls[name] = set()
+            self._collect_calls(node, name)
+
+        WHITE, GRAY, BLACK = 0, 1, 2
+        color = {name: WHITE for name in self._func_nodes}
+
+        def dfs(node_name: str) -> list[str] | None:
+            color[node_name] = GRAY
+            for callee in self._func_calls.get(node_name, set()):
+                if callee not in color:
+                    continue
+                if color[callee] == GRAY:
+                    return [callee]
+                if color[callee] == WHITE:
+                    cycle = dfs(callee)
+                    if cycle:
+                        if node_name not in cycle:
+                            cycle.append(node_name)
+                        return cycle
+            color[node_name] = BLACK
+            return None
+
+        for name in self._func_nodes:
+            if color[name] == WHITE:
+                cycle = dfs(name)
+                if cycle:
+                    self._recursive_funcs.update(cycle)
+
+    def _collect_calls(self, node: ast.AST, current_func: str) -> None:
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name):
+                callee = node.func.id
+                if callee in self._func_nodes:
+                    self._func_calls[current_func].add(callee)
+            for arg in node.args:
+                self._collect_calls(arg, current_func)
+        elif isinstance(node, ast.FunctionDef):
+            for stmt in node.body:
+                self._collect_calls(stmt, current_func)
+        elif isinstance(node, (ast.If, ast.While)):
+            self._collect_calls(node.test, current_func)
+            for stmt in node.body:
+                self._collect_calls(stmt, current_func)
+            for stmt in node.orelse:
+                self._collect_calls(stmt, current_func)
+        elif isinstance(node, ast.For):
+            self._collect_calls(node.iter, current_func)
+            for stmt in node.body:
+                self._collect_calls(stmt, current_func)
+        elif isinstance(node, ast.Return) and node.value:
+            self._collect_calls(node.value, current_func)
+        elif isinstance(node, ast.Assign):
+            self._collect_calls(node.value, current_func)
+        elif isinstance(node, ast.BinOp):
+            self._collect_calls(node.left, current_func)
+            self._collect_calls(node.right, current_func)
+        elif isinstance(node, ast.BoolOp):
+            for v in node.values:
+                self._collect_calls(v, current_func)
+        elif isinstance(node, ast.Compare):
+            self._collect_calls(node.left, current_func)
+            for c in node.comparators:
+                self._collect_calls(c, current_func)
+
+    def _emit_forward_declarations(self) -> None:
+        pass
+
+    def _emit_function(self, node: ast.FunctionDef) -> None:
+        self._declared_vars = set()
+        name = node.name
+        self._current_func = name
+        for arg in node.args.args:
+            self._declared_vars.add(arg.arg)
+        params = self._emit_params(node.args)
+        return_type = self._emit_return_type(node.returns)
+        if name != "main":
+            self._emit(f"@(export)")
+        if name in self._recursive_funcs:
+            self._emit(f"@(forward)")
+        self._emit(f"{name} :: proc({params}){return_type} {{")
+        self.indent_level += 1
+        for stmt in node.body:
+            self._emit_stmt(stmt)
+        self.indent_level -= 1
+        self._emit("}")
+        self._emit("")
 
     def _emit(self, text: str):
         self.lines.append("    " * self.indent_level + text)
@@ -70,8 +174,7 @@ class OdinCodegen:
                             self._numpy_aliases.add(alias.name.split(".")[-1])
 
         if has_ndlib:
-            self._emit('import "nidhogg_runtime"')
-            self._emit('import "nidhogg_runtime:tensor"')
+            self._emit(f'import "{self._runtime_import_path}"')
             self._emit("")
             self._has_ndlib = True
         else:
@@ -83,6 +186,7 @@ class OdinCodegen:
     def _emit_function(self, node: ast.FunctionDef) -> None:
         self._declared_vars = set()
         name = node.name
+        self._current_func = name
         for arg in node.args.args:
             self._declared_vars.add(arg.arg)
         params = self._emit_params(node.args)
@@ -111,6 +215,12 @@ class OdinCodegen:
                         if arg.arg != "self" and arg.annotation:
                             odin_type = python_type_annotation_to_odin(arg.annotation)
                             fields.append((arg.arg, odin_type))
+                    for stmt in item.body:
+                        if isinstance(stmt, ast.AnnAssign):
+                            if isinstance(stmt.target, ast.Attribute):
+                                if isinstance(stmt.target.value, ast.Name) and stmt.target.value.id == "self":
+                                    odin_type = python_type_annotation_to_odin(stmt.annotation)
+                                    fields.append((stmt.target.attr, odin_type))
                 else:
                     methods.append(item)
 
@@ -130,6 +240,11 @@ class OdinCodegen:
 
     def _emit_method(self, node: ast.FunctionDef, class_name: str) -> None:
         name = f"{class_name}_{node.name}"
+        self._declared_vars = set()
+        self._current_func = name
+        self._is_method = True
+        for arg in node.args.args:
+            self._declared_vars.add(arg.arg)
         params = self._emit_method_params(node.args, class_name)
         return_type = self._emit_return_type(node.returns)
         self._emit(f"{name} :: proc({params}){return_type} {{")
@@ -139,6 +254,7 @@ class OdinCodegen:
         self.indent_level -= 1
         self._emit("}")
         self._emit("")
+        self._is_method = False
 
     def _emit_init(self, node: ast.FunctionDef, class_name: str) -> None:
         params = []
@@ -188,12 +304,22 @@ class OdinCodegen:
             self._emit(f"// TODO: unhandled {type(node).__name__}")
 
     def _emit_stmt_Assign(self, node: ast.Assign) -> None:
-        for target in node.targets:
-            if isinstance(target, ast.Name):
-                val = self._emit_expr(node.value)
-                op = "=" if target.id in self._declared_vars else ":="
-                self._emit(f"{target.id} {op} {val}")
-                self._declared_vars.add(target.id)
+        if len(node.targets) == 1 and isinstance(node.targets[0], ast.Tuple):
+            tuple_target = node.targets[0]
+            val = self._emit_expr(node.value)
+            tmp_var = f"_tuple_tmp_{id(node)}"
+            self._emit(f"{tmp_var} := {val}")
+            for i, elt in enumerate(tuple_target.elts):
+                if isinstance(elt, ast.Name):
+                    self._emit(f"{elt.id} := {tmp_var}._{i}")
+                    self._declared_vars.add(elt.id)
+        else:
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    val = self._emit_expr(node.value)
+                    op = "=" if target.id in self._declared_vars else ":="
+                    self._emit(f"{target.id} {op} {val}")
+                    self._declared_vars.add(target.id)
 
     def _emit_stmt_AugAssign(self, node: ast.AugAssign) -> None:
         target = self._emit_expr(node.target)
@@ -227,6 +353,10 @@ class OdinCodegen:
             return defaults[odin_type]
         if odin_type.startswith("[dynamic]"):
             return "{}"
+        if odin_type.startswith("map["):
+            return "{}"
+        if odin_type.startswith("^"):
+            return "nil"
         return "nil"
 
     def _emit_stmt_If(self, node: ast.If) -> None:
@@ -275,6 +405,25 @@ class OdinCodegen:
                     self._emit(f"for {target} in {start}..<{end} {{")
                 else:
                     self._emit(f"for {target} in {iter_expr} {{")
+            elif isinstance(func, ast.Name) and func.id == "enumerate":
+                args = node.iter.args
+                if len(args) == 1 and isinstance(node.target, ast.Tuple):
+                    seq = self._emit_expr(args[0])
+                    targets = node.target.elts
+                    if len(targets) == 2:
+                        idx_var = self._emit_expr(targets[0])
+                        val_var = self._emit_expr(targets[1])
+                        self._emit(f"for {idx_var} in 0..<nidhogg_runtime.len({seq}) {{")
+                        self.indent_level += 1
+                        self._emit(f"{val_var} := {seq}[{idx_var}]")
+                        self._declared_vars.add(idx_var)
+                        self._declared_vars.add(val_var)
+                        for stmt in node.body:
+                            self._emit_stmt(stmt)
+                        self.indent_level -= 1
+                        self._emit("}")
+                        return
+                self._emit(f"for {target} in {iter_expr} {{")
             else:
                 self._emit(f"for {target} in {iter_expr} {{")
         else:
@@ -326,13 +475,25 @@ class OdinCodegen:
 
     def _emit_expr_Name(self, node: ast.Name) -> str:
         name_map = {"True": "true", "False": "false", "None": "nil"}
-        return name_map.get(node.id, node.id)
+        name = name_map.get(node.id, node.id)
+        if self._is_method and node.id == "self":
+            return "self^"
+        return name
 
     def _emit_expr_BinOp(self, node: ast.BinOp) -> str:
+        if isinstance(node.op, ast.Mult):
+            if isinstance(node.left, ast.List) and len(node.left.elts) == 1:
+                elem = self._emit_expr(node.left.elts[0])
+                count = self._emit_expr(node.right)
+                return f"make([dynamic]f32, {count})"
+            if isinstance(node.right, ast.List) and len(node.right.elts) == 1:
+                elem = self._emit_expr(node.right.elts[0])
+                count = self._emit_expr(node.left)
+                return f"make([dynamic]f32, {count})"
         left = self._emit_expr(node.left)
         right = self._emit_expr(node.right)
         if isinstance(node.op, ast.MatMult):
-            return f"tensor.matmul_f32({left}, {right})"
+            return f"nidhogg_runtime.matmul_f32({left}, {right})"
         op = self._binop_to_odin(node.op)
         if op == "**":
             return f"math.pow({left}, {right})"
@@ -380,47 +541,47 @@ class OdinCodegen:
                 return f"{obj}.shape"
             if func.attr == "dot":
                 obj = self._emit_expr(func.value)
-                return f"tensor.dot_f32({obj}, {args})"
+                return f"nidhogg_runtime.dot_f32({obj}, {args})"
             if func.attr == "matmul":
                 obj = self._emit_expr(func.value)
-                return f"tensor.matmul_f32({obj}, {args})"
+                return f"nidhogg_runtime.matmul_f32({obj}, {args})"
             if isinstance(func.value, ast.Name):
                 obj = func.value.id
                 method_name = func.attr
                 if obj == "ndlib" or obj in self._numpy_aliases:
                     builtin_map_local = {
-                        "array": "tensor.array_f32",
-                        "zeros": "tensor.zeros_f32",
-                        "ones": "tensor.ones_f32",
-                        "matmul": "tensor.matmul_f32",
-                        "dot": "tensor.dot_f32",
-                        "maximum": "tensor.maximum_f32",
-                        "minimum": "tensor.minimum_f32",
-                        "add": "tensor.add_f32",
-                        "subtract": "tensor.sub_f32",
-                        "multiply": "tensor.mul_f32",
-                        "divide": "tensor.div_f32",
-                        "transpose": "tensor.transpose_f32",
-                        "reshape": "tensor.reshape_f32",
-                        "flatten": "tensor.flatten_f32",
-                        "sum": "tensor.sum_f32",
-                        "mean": "tensor.mean_f32",
-                        "var": "tensor.var_f32",
-                        "std": "tensor.std_f32",
-                        "argmax": "tensor.argmax_f32",
-                        "argmin": "tensor.argmin_f32",
-                        "abs": "tensor.abs_f32",
-                        "sqrt": "tensor.sqrt_f32",
-                        "exp": "tensor.exp_f32",
-                        "log": "tensor.log_f32",
-                        "clip": "tensor.clip_f32",
-                        "where": "tensor.where_f32",
-                        "sort": "tensor.sort_f32",
-                        "argsort": "tensor.argsort_f32",
-                        "linspace": "tensor.linspace_f32",
-                        "arange": "tensor.arange_f32",
-                        "random_uniform": "tensor.random_uniform_f32",
-                        "random_normal": "tensor.random_normal_f32",
+                        "array": "nidhogg_runtime.array_f32",
+                        "zeros": "nidhogg_runtime.zeros_f32",
+                        "ones": "nidhogg_runtime.ones_f32",
+                        "matmul": "nidhogg_runtime.matmul_f32",
+                        "dot": "nidhogg_runtime.dot_f32",
+                        "maximum": "nidhogg_runtime.maximum_f32",
+                        "minimum": "nidhogg_runtime.minimum_f32",
+                        "add": "nidhogg_runtime.add_f32",
+                        "subtract": "nidhogg_runtime.sub_f32",
+                        "multiply": "nidhogg_runtime.mul_f32",
+                        "divide": "nidhogg_runtime.div_f32",
+                        "transpose": "nidhogg_runtime.transpose_f32",
+                        "reshape": "nidhogg_runtime.reshape_f32",
+                        "flatten": "nidhogg_runtime.flatten_f32",
+                        "sum": "nidhogg_runtime.sum_f32",
+                        "mean": "nidhogg_runtime.mean_f32",
+                        "var": "nidhogg_runtime.var_f32",
+                        "std": "nidhogg_runtime.std_f32",
+                        "argmax": "nidhogg_runtime.argmax_f32",
+                        "argmin": "nidhogg_runtime.argmin_f32",
+                        "abs": "nidhogg_runtime.abs_f32",
+                        "sqrt": "nidhogg_runtime.sqrt_f32",
+                        "exp": "nidhogg_runtime.exp_f32",
+                        "log": "nidhogg_runtime.log_f32",
+                        "clip": "nidhogg_runtime.clip_f32",
+                        "where": "nidhogg_runtime.where_f32",
+                        "sort": "nidhogg_runtime.sort_f32",
+                        "argsort": "nidhogg_runtime.argsort_f32",
+                        "linspace": "nidhogg_runtime.linspace_f32",
+                        "arange": "nidhogg_runtime.arange_f32",
+                        "random_uniform": "nidhogg_runtime.random_uniform_f32",
+                        "random_normal": "nidhogg_runtime.random_normal_f32",
                     }
                     if method_name in builtin_map_local:
                         return f"{builtin_map_local[method_name]}({args})"
@@ -431,47 +592,54 @@ class OdinCodegen:
                         return f"{cls_name}_{method_name}(&{obj}, {args})" if args else f"{cls_name}_{method_name}(&{obj})"
                 return f"{obj}_{method_name}(&{obj}, {args})" if args else f"{obj}_{method_name}(&{obj})"
 
+        if isinstance(func, ast.Name) and func.id == "sum" and len(node.args) == 1:
+            arg = node.args[0]
+            if isinstance(arg, ast.Name):
+                return f"nidhogg_runtime.sum_list_f32({self._emit_expr(arg)})"
+            elif isinstance(arg, ast.List):
+                list_val = self._emit_expr(arg)
+                tmp_var = f"_sum_tmp_{id(node)}"
+                self._declared_vars.add(tmp_var)
+                return f"nidhogg_runtime.sum_list_f32({list_val})"
+
         builtin_map = {
             "print": "fmt.println",
             "len": "nidhogg_runtime.len",
             "range": "range_int",
-            "enumerate": "enumerate",
-            "zip": "zip",
             "isinstance": "nidhogg_runtime.isinstance",
             "int": "i32",
             "float": "f32",
-            "array": "tensor.array_f32",
-            "zeros": "tensor.zeros_f32",
-            "ones": "tensor.ones_f32",
-            "matmul": "tensor.matmul_f32",
-            "dot": "tensor.dot_f32",
-            "maximum": "tensor.maximum_f32",
-            "minimum": "tensor.minimum_f32",
-            "add": "tensor.add_f32",
-            "subtract": "tensor.sub_f32",
-            "multiply": "tensor.mul_f32",
-            "divide": "tensor.div_f32",
-            "transpose": "tensor.transpose_f32",
-            "reshape": "tensor.reshape_f32",
-            "flatten": "tensor.flatten_f32",
-            "sum": "tensor.sum_f32",
-            "mean": "tensor.mean_f32",
-            "var": "tensor.var_f32",
-            "std": "tensor.std_f32",
-            "argmax": "tensor.argmax_f32",
-            "argmin": "tensor.argmin_f32",
-            "abs": "tensor.abs_f32",
-            "sqrt": "tensor.sqrt_f32",
-            "exp": "tensor.exp_f32",
-            "log": "tensor.log_f32",
-            "clip": "tensor.clip_f32",
-            "where": "tensor.where_f32",
-            "sort": "tensor.sort_f32",
-            "argsort": "tensor.argsort_f32",
-            "linspace": "tensor.linspace_f32",
-            "arange": "tensor.arange_f32",
-            "random_uniform": "tensor.random_uniform_f32",
-            "random_normal": "tensor.random_normal_f32",
+            "array": "nidhogg_runtime.array_f32",
+            "zeros": "nidhogg_runtime.zeros_f32",
+            "ones": "nidhogg_runtime.ones_f32",
+            "matmul": "nidhogg_runtime.matmul_f32",
+            "dot": "nidhogg_runtime.dot_f32",
+            "maximum": "nidhogg_runtime.maximum_f32",
+            "minimum": "nidhogg_runtime.minimum_f32",
+            "add": "nidhogg_runtime.add_f32",
+            "subtract": "nidhogg_runtime.sub_f32",
+            "multiply": "nidhogg_runtime.mul_f32",
+            "divide": "nidhogg_runtime.div_f32",
+            "transpose": "nidhogg_runtime.transpose_f32",
+            "reshape": "nidhogg_runtime.reshape_f32",
+            "flatten": "nidhogg_runtime.flatten_f32",
+            "mean": "nidhogg_runtime.mean_f32",
+            "var": "nidhogg_runtime.var_f32",
+            "std": "nidhogg_runtime.std_f32",
+            "argmax": "nidhogg_runtime.argmax_f32",
+            "argmin": "nidhogg_runtime.argmin_f32",
+            "abs": "nidhogg_runtime.abs_f32",
+            "sqrt": "nidhogg_runtime.sqrt_f32",
+            "exp": "nidhogg_runtime.exp_f32",
+            "log": "nidhogg_runtime.log_f32",
+            "clip": "nidhogg_runtime.clip_f32",
+            "where": "nidhogg_runtime.where_f32",
+            "sort": "nidhogg_runtime.sort_f32",
+            "argsort": "nidhogg_runtime.argsort_f32",
+            "linspace": "nidhogg_runtime.linspace_f32",
+            "arange": "nidhogg_runtime.arange_f32",
+            "random_uniform": "nidhogg_runtime.random_uniform_f32",
+            "random_normal": "nidhogg_runtime.random_normal_f32",
         }
 
         if func_name in builtin_map:
@@ -492,6 +660,8 @@ class OdinCodegen:
 
     def _emit_expr_Attribute(self, node: ast.Attribute) -> str:
         value = self._emit_expr(node.value)
+        if node.attr == "flat":
+            return value
         return f"{value}.{node.attr}"
 
     def _emit_expr_NameConstant(self, node: ast.NameConstant) -> str:
@@ -511,9 +681,18 @@ class OdinCodegen:
 
     def _emit_expr_Dict(self, node: ast.Dict) -> str:
         pairs = []
-        for k, v in zip(node.keys, node.vals):
+        for k, v in zip(node.keys, node.values):
             pairs.append(f"{self._emit_expr(k)}: {self._emit_expr(v)}")
         return "{ " + ", ".join(pairs) + " }"
+
+    def _emit_expr_ListComp(self, node: ast.ListComp) -> str:
+        return "/* TODO: ListComp - use explicit loop instead */"
+
+    def _emit_expr_SetComp(self, node: ast.SetComp) -> str:
+        return "/* TODO: SetComp - use explicit loop instead */"
+
+    def _emit_expr_GeneratorExp(self, node: ast.GeneratorExp) -> str:
+        return "/* TODO: GeneratorExp - use explicit loop instead */"
 
     def _emit_params(self, args: ast.arguments) -> str:
         params = []

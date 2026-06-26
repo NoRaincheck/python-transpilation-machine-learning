@@ -9,7 +9,7 @@ from ..transpiler.errors import TranspileErrorCollection
 class OdinCompiler:
     def __init__(self, odin_path: str = "odin", runtime_dir: Path | None = None):
         self.odin_path = odin_path
-        self.runtime_dir = runtime_dir or Path(__file__).parent.parent.parent / "runtime"
+        self.runtime_dir = runtime_dir or Path(__file__).parent.parent / "runtime"
 
     def compile_to_shared_lib(
         self,
@@ -23,10 +23,15 @@ class OdinCompiler:
 
             pkg_dir = tmpdir / pkg_name
             pkg_dir.mkdir()
-            (pkg_dir / f"{pkg_name}.odin").write_text(odin_source)
 
             runtime_dst = tmpdir / "nidhogg_runtime"
             self._copy_runtime(runtime_dst)
+
+            fixed_source = odin_source.replace(
+                'import "nidhogg_runtime"',
+                f'import "../nidhogg_runtime"',
+            )
+            (pkg_dir / f"{pkg_name}.odin").write_text(fixed_source)
 
             cmd = [
                 self.odin_path,
@@ -34,7 +39,6 @@ class OdinCompiler:
                 str(pkg_dir),
                 "-build-mode:shared",
                 f"-out:{output_path}",
-                f"-collection:nidhogg_runtime={runtime_dst}",
             ]
 
             try:
@@ -50,6 +54,17 @@ class OdinCompiler:
                         ctx="odin build",
                     )
                     return None
+                return output_path
+            except FileNotFoundError:
+                errors.add(
+                    f"Odin compiler not found at '{self.odin_path}'. "
+                    "Install Odin from https://odin-lang.org",
+                    ctx="odin build",
+                )
+                return None
+            except subprocess.TimeoutExpired:
+                errors.add("Odin compilation timed out after 60s", ctx="odin build")
+                return None
                 return output_path
             except FileNotFoundError:
                 errors.add(

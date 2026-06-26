@@ -32,7 +32,9 @@ class DecisionTreeClassifier(ClassifierMixin):
         n = int(X.shape[0])
         result = [0.0] * n
         for i in range(n):
-            x = [float(X.data.flat[i * self.n_features_in_ + j]) for j in range(self.n_features_in_)]
+            x: list[float] = []
+            for j in range(self.n_features_in_):
+                x.append(float(X.data.flat[i * self.n_features_in_ + j]))
             result[i] = _predict_single(x, self._tree)
         return array(result)
 
@@ -53,7 +55,9 @@ class DecisionTreeRegressor(RegressorMixin):
         n = int(X.shape[0])
         result = [0.0] * n
         for i in range(n):
-            x = [float(X.data.flat[i * self.n_features_in_ + j]) for j in range(self.n_features_in_)]
+            x: list[float] = []
+            for j in range(self.n_features_in_):
+                x.append(float(X.data.flat[i * self.n_features_in_ + j]))
             result[i] = _predict_single_regr(x, self._tree)
         return array(result)
 
@@ -72,9 +76,9 @@ def _gini(labels: list[float], classes: list[float]) -> float:
     n = float(len(labels))
     if n == 0:
         return 0.0
-    impurity = 1.0
+    impurity: float = 1.0
     for c in classes:
-        count = 0.0
+        count: float = 0.0
         for lbl in labels:
             if lbl == c:
                 count += 1.0
@@ -84,17 +88,22 @@ def _gini(labels: list[float], classes: list[float]) -> float:
 
 
 def _best_split(X: NdArray, y: NdArray, n_samples: int, n_features: int, classes: list[float]) -> tuple[int, float, float]:
-    best_feature = 0
-    best_threshold = 0.0
-    best_gini = float("inf")
+    best_feature: int = 0
+    best_threshold: float = 0.0
+    best_gini: float = 3.4028235e+38
 
     for j in range(n_features):
-        values = [float(X.data.flat[i * n_features + j]) for i in range(n_samples)]
-        unique_vals = []
+        values: list[float] = []
+        for i in range(n_samples):
+            values.append(float(X.data.flat[i * n_features + j]))
+        unique_vals: list[float] = []
         for v in values:
             found = False
             for u in unique_vals:
-                if abs(u - v) < 1e-10:
+                diff = u - v
+                if diff < 0:
+                    diff = -diff
+                if diff < 1e-10:
                     found = True
                     break
             if not found:
@@ -112,7 +121,7 @@ def _best_split(X: NdArray, y: NdArray, n_samples: int, n_features: int, classes
                 continue
             left_gini = _gini(left_labels, classes)
             right_gini = _gini(right_labels, classes)
-            weighted = (len(left_labels) * left_gini + len(right_labels) * right_gini) / float(n_samples)
+            weighted = (float(len(left_labels)) * left_gini + float(len(right_labels)) * right_gini) / float(n_samples)
             if weighted < best_gini:
                 best_gini = weighted
                 best_feature = j
@@ -124,7 +133,9 @@ def _best_split(X: NdArray, y: NdArray, n_samples: int, n_features: int, classes
 def _build_tree(X: NdArray, y: NdArray, n_samples: int, n_features: int, max_depth: int, classes: list[float]) -> _TreeNode:
     node = _TreeNode()
 
-    labels = [float(y.data.flat[i]) for i in range(n_samples)]
+    labels: list[float] = []
+    for i in range(n_samples):
+        labels.append(float(y.data.flat[i]))
     majority = _majority_label(labels, classes)
     node.value = majority
 
@@ -161,23 +172,25 @@ def _build_tree(X: NdArray, y: NdArray, n_samples: int, n_features: int, max_dep
         node.is_leaf = True
         return node
 
-    X_left_data = [0.0] * (len(left_idx) * n_features)
-    y_left_data = [0.0] * len(left_idx)
-    for i, idx in enumerate(left_idx):
+    X_left_data: list[float] = [0.0] * (len(left_idx) * n_features)
+    y_left_data: list[float] = [0.0] * len(left_idx)
+    for i in range(len(left_idx)):
+        idx: int = left_idx[i]
         for j in range(n_features):
             X_left_data[i * n_features + j] = float(X.data.flat[idx * n_features + j])
         y_left_data[i] = float(y.data.flat[idx])
 
-    X_right_data = [0.0] * (len(right_idx) * n_features)
-    y_right_data = [0.0] * len(right_idx)
-    for i, idx in enumerate(right_idx):
+    X_right_data: list[float] = [0.0] * (len(right_idx) * n_features)
+    y_right_data: list[float] = [0.0] * len(right_idx)
+    for i in range(len(right_idx)):
+        idx: int = right_idx[i]
         for j in range(n_features):
             X_right_data[i * n_features + j] = float(X.data.flat[idx * n_features + j])
         y_right_data[i] = float(y.data.flat[idx])
 
-    X_left = NdArray.from_numpy(__import__("numpy").array(X_left_data, dtype=__import__("numpy").float32).reshape((len(left_idx), n_features)))
+    X_left = _make_ndarray(X_left_data, len(left_idx), n_features)
     y_left = array(y_left_data)
-    X_right = NdArray.from_numpy(__import__("numpy").array(X_right_data, dtype=__import__("numpy").float32).reshape((len(right_idx), n_features)))
+    X_right = _make_ndarray(X_right_data, len(right_idx), n_features)
     y_right = array(y_right_data)
 
     node.left = _build_tree(X_left, y_left, len(left_idx), n_features, max_depth - 1, classes)
@@ -185,20 +198,25 @@ def _build_tree(X: NdArray, y: NdArray, n_samples: int, n_features: int, max_dep
     return node
 
 
+def _make_ndarray(data: list[float], rows: int, cols: int) -> NdArray:
+    result = array(data)
+    result.shape = [float(rows), float(cols)]
+    return result
+
+
 def _majority_label(labels: list[float], classes: list[float]) -> float:
-    counts: dict[float, float] = {}
+    counts: list[float] = [0.0] * len(classes)
     for lbl in labels:
-        if lbl in counts:
-            counts[lbl] += 1.0
-        else:
-            counts[lbl] = 1.0
-    best_label = classes[0]
-    best_count = 0.0
-    for c in classes:
-        cnt = counts.get(c, 0.0)
-        if cnt > best_count:
-            best_count = cnt
-            best_label = c
+        for idx in range(len(classes)):
+            if lbl == classes[idx]:
+                counts[idx] += 1.0
+                break
+    best_label: float = classes[0]
+    best_count: float = 0.0
+    for idx in range(len(classes)):
+        if counts[idx] > best_count:
+            best_count = counts[idx]
+            best_label = classes[idx]
     return best_label
 
 
@@ -215,7 +233,7 @@ def _predict_single(x: list[float], node: _TreeNode | None) -> float:
 
 def _build_tree_regr(X: NdArray, y: NdArray, n_samples: int, n_features: int, max_depth: int) -> _TreeNode:
     node = _TreeNode()
-    mean_val = 0.0
+    mean_val: float = 0.0
     for i in range(n_samples):
         mean_val += float(y.data.flat[i])
     mean_val /= float(n_samples)
@@ -225,22 +243,27 @@ def _build_tree_regr(X: NdArray, y: NdArray, n_samples: int, n_features: int, ma
         node.is_leaf = True
         return node
 
-    best_feature = 0
-    best_threshold = 0.0
-    best_mse = float("inf")
-    total_var = 0.0
+    best_feature: int = 0
+    best_threshold: float = 0.0
+    best_mse: float = 3.4028235e+38
+    total_var: float = 0.0
     for i in range(n_samples):
         d = float(y.data.flat[i]) - mean_val
         total_var += d * d
     total_var /= float(n_samples)
 
     for j in range(n_features):
-        values = [float(X.data.flat[i * n_features + j]) for i in range(n_samples)]
-        unique_vals = []
+        values: list[float] = []
+        for i in range(n_samples):
+            values.append(float(X.data.flat[i * n_features + j]))
+        unique_vals: list[float] = []
         for v in values:
             found = False
             for u in unique_vals:
-                if abs(u - v) < 1e-10:
+                diff = u - v
+                if diff < 0:
+                    diff = -diff
+                if diff < 1e-10:
                     found = True
                     break
             if not found:
@@ -258,7 +281,7 @@ def _build_tree_regr(X: NdArray, y: NdArray, n_samples: int, n_features: int, ma
                 continue
             left_mse = _mse(left_y)
             right_mse = _mse(right_y)
-            weighted = (len(left_y) * left_mse + len(right_y) * right_mse) / float(n_samples)
+            weighted = (float(len(left_y)) * left_mse + float(len(right_y)) * right_mse) / float(n_samples)
             if weighted < best_mse:
                 best_mse = weighted
                 best_feature = j
@@ -283,23 +306,25 @@ def _build_tree_regr(X: NdArray, y: NdArray, n_samples: int, n_features: int, ma
         node.is_leaf = True
         return node
 
-    X_left_data = [0.0] * (len(left_idx) * n_features)
-    y_left_data = [0.0] * len(left_idx)
-    for i, idx in enumerate(left_idx):
+    X_left_data: list[float] = [0.0] * (len(left_idx) * n_features)
+    y_left_data: list[float] = [0.0] * len(left_idx)
+    for i in range(len(left_idx)):
+        idx: int = left_idx[i]
         for j in range(n_features):
             X_left_data[i * n_features + j] = float(X.data.flat[idx * n_features + j])
         y_left_data[i] = float(y.data.flat[idx])
 
-    X_right_data = [0.0] * (len(right_idx) * n_features)
-    y_right_data = [0.0] * len(right_idx)
-    for i, idx in enumerate(right_idx):
+    X_right_data: list[float] = [0.0] * (len(right_idx) * n_features)
+    y_right_data: list[float] = [0.0] * len(right_idx)
+    for i in range(len(right_idx)):
+        idx: int = right_idx[i]
         for j in range(n_features):
             X_right_data[i * n_features + j] = float(X.data.flat[idx * n_features + j])
         y_right_data[i] = float(y.data.flat[idx])
 
-    X_left = NdArray.from_numpy(__import__("numpy").array(X_left_data, dtype=__import__("numpy").float32).reshape((len(left_idx), n_features)))
+    X_left = _make_ndarray(X_left_data, len(left_idx), n_features)
     y_left = array(y_left_data)
-    X_right = NdArray.from_numpy(__import__("numpy").array(X_right_data, dtype=__import__("numpy").float32).reshape((len(right_idx), n_features)))
+    X_right = _make_ndarray(X_right_data, len(right_idx), n_features)
     y_right = array(y_right_data)
 
     node.left = _build_tree_regr(X_left, y_left, len(left_idx), n_features, max_depth - 1)
@@ -311,8 +336,11 @@ def _mse(values: list[float]) -> float:
     n = float(len(values))
     if n == 0:
         return 0.0
-    mean = sum(values) / n
-    total = 0.0
+    total_sum: float = 0.0
+    for v in values:
+        total_sum += v
+    mean = total_sum / n
+    total: float = 0.0
     for v in values:
         d = v - mean
         total += d * d

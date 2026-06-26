@@ -79,6 +79,14 @@ def main():
     run("DecisionTreeClassifier", lambda: DecisionTreeClassifier(max_depth=5).fit(X_nd, y_int_nd), lambda: SkDTC(max_depth=5, random_state=42).fit(X, y_int.astype(int)))
     run("DecisionTreeRegressor", lambda: DecisionTreeRegressor(max_depth=5).fit(X_nd, y_reg_nd), lambda: SkDTR(max_depth=5, random_state=42).fit(X, y_reg))
 
+    from nidhogg.sklearn.ensemble import RandomForestClassifier, RandomForestRegressor, GradientBoostingClassifier, GradientBoostingRegressor
+    from sklearn.ensemble import RandomForestClassifier as SkRFC, RandomForestRegressor as SkRFR, GradientBoostingClassifier as SkGBC, GradientBoostingRegressor as SkGBR
+
+    run("RandomForestClassifier", lambda: RandomForestClassifier(n_estimators=10, max_depth=5, random_state=42).fit(X_nd, y_int_nd), lambda: SkRFC(n_estimators=10, max_depth=5, random_state=42).fit(X, y_int.astype(int)))
+    run("RandomForestRegressor", lambda: RandomForestRegressor(n_estimators=10, max_depth=5, random_state=42).fit(X_nd, y_reg_nd), lambda: SkRFR(n_estimators=10, max_depth=5, random_state=42).fit(X, y_reg))
+    run("GradientBoostingClassifier", lambda: GradientBoostingClassifier(n_estimators=10, max_depth=3, learning_rate=0.1).fit(X_nd, y_clf_nd), lambda: SkGBC(n_estimators=10, max_depth=3, learning_rate=0.1, random_state=42).fit(X, y_clf.astype(int)))
+    run("GradientBoostingRegressor", lambda: GradientBoostingRegressor(n_estimators=10, max_depth=3, learning_rate=0.1).fit(X_nd, y_reg_nd), lambda: SkGBR(n_estimators=10, max_depth=3, learning_rate=0.1, random_state=42).fit(X, y_reg))
+
     from nidhogg.sklearn.svm import LinearSVC
     from sklearn.svm import LinearSVC as SkLSVC
 

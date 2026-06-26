@@ -176,7 +176,6 @@ def main() -> None:
 """
     result = transpile(source)
     assert 'import "nidhogg_runtime"' in result
-    assert 'import "nidhogg_runtime:tensor"' in result
 
 
 def test_import_numpy_as_np():
@@ -188,7 +187,6 @@ def main() -> None:
 """
     result = transpile(source)
     assert 'import "nidhogg_runtime"' in result
-    assert 'import "nidhogg_runtime:tensor"' in result
 
 
 def test_import_numpy_bare():
@@ -200,7 +198,6 @@ def main() -> None:
 """
     result = transpile(source)
     assert 'import "nidhogg_runtime"' in result
-    assert 'import "nidhogg_runtime:tensor"' in result
 
 
 def test_numpy_array_call():
@@ -211,7 +208,7 @@ def main() -> None:
     x = np.array([1, 2, 3])
 """
     result = transpile(source)
-    assert "tensor.array_f32" in result
+    assert "nidhogg_runtime.array_f32" in result
 
 
 def test_numpy_zeros_call():
@@ -222,7 +219,7 @@ def main() -> None:
     x = np.zeros(5)
 """
     result = transpile(source)
-    assert "tensor.zeros_f32" in result
+    assert "nidhogg_runtime.zeros_f32" in result
 
 
 def test_numpy_ones_call():
@@ -233,7 +230,7 @@ def main() -> None:
     x = np.ones(5)
 """
     result = transpile(source)
-    assert "tensor.ones_f32" in result
+    assert "nidhogg_runtime.ones_f32" in result
 
 
 def test_numpy_matmul_call():
@@ -244,7 +241,7 @@ def main() -> None:
     x = np.matmul(a, b)
 """
     result = transpile(source)
-    assert "tensor.matmul_f32" in result
+    assert "nidhogg_runtime.matmul_f32" in result
 
 
 def test_numpy_dot_call():
@@ -255,7 +252,7 @@ def main() -> None:
     x = np.dot(a, b)
 """
     result = transpile(source)
-    assert "tensor.dot_f32" in result
+    assert "nidhogg_runtime.dot_f32" in result
 
 
 def test_numpy_maximum_call():
@@ -266,7 +263,7 @@ def main() -> None:
     x = np.maximum(a, b)
 """
     result = transpile(source)
-    assert "tensor.maximum_f32" in result
+    assert "nidhogg_runtime.maximum_f32" in result
 
 
 def test_numpy_NdArray_type_annotation():
@@ -294,3 +291,75 @@ def main() -> None:
     x = np.array([1, 2, 3])
 """
     assert transpile(ndlib_source) == transpile(numpy_source)
+
+
+def test_recursive_function():
+    source = """
+def fib(n: int) -> int:
+    if n <= 1:
+        return n
+    return fib(n - 1) + fib(n - 2)
+"""
+    result = transpile(source)
+    assert "fib :: proc(n: i32) -> i32" in result
+    assert "fib((n - 1))" in result
+    assert "fib((n - 2))" in result
+
+
+def test_mutual_recursion():
+    source = """
+def is_even(n: int) -> bool:
+    if n == 0:
+        return true
+    return is_odd(n - 1)
+
+def is_odd(n: int) -> bool:
+    if n == 0:
+        return false
+    return is_even(n - 1)
+"""
+    result = transpile(source)
+    assert "is_even :: proc(n: i32) -> b8" in result
+    assert "is_odd :: proc(n: i32) -> b8" in result
+    assert "is_even((n - 1))" in result
+    assert "is_odd((n - 1))" in result
+
+
+def test_recursive_with_nonrecursive():
+    source = """
+def helper(x: int) -> int:
+    return x * 2
+
+def fib(n: int) -> int:
+    if n <= 1:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+def main() -> None:
+    result = fib(10)
+    print(result)
+"""
+    result = transpile(source)
+    assert "fib :: proc(n: i32) -> i32" in result
+    assert "helper :: proc(x: i32) -> i32" in result
+
+
+def test_recursive_method():
+    source = """
+class Tree:
+    def __init__(self, value: int):
+        self.value = value
+        self.left: Tree = nil
+        self.right: Tree = nil
+
+    def sum(self) -> int:
+        total: int = self.value
+        if self.left != nil:
+            total += Tree_sum(self.left)
+        if self.right != nil:
+            total += Tree_sum(self.right)
+        return total
+"""
+    result = transpile(source)
+    assert "Tree :: struct" in result
+    assert "Tree_sum :: proc" in result

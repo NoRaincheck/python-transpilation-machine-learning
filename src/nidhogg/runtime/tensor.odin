@@ -17,7 +17,7 @@ _compute_strides :: proc(shape: [dynamic]int) -> [dynamic]int {
 
 array_f32 :: proc(data: [dynamic]f32) -> NdArray(f32) {
 	shape := make([dynamic]int)
-	append(&shape, len(data))
+	append(&shape, int(len(data)))
 	strides := _compute_strides(shape)
 	return NdArray(f32) {
 		data    = data,
@@ -37,8 +37,8 @@ array_2d_f32 :: proc(data: [2][dynamic]f32) -> NdArray(f32) {
 		}
 	}
 	shape := make([dynamic]int)
-	append(&shape, rows)
-	append(&shape, cols)
+	append(&shape, int(rows))
+	append(&shape, int(cols))
 	strides := _compute_strides(shape)
 	return NdArray(f32) {
 		data    = flat,
@@ -186,8 +186,8 @@ matmul_f32 :: proc(a, b: NdArray(f32)) -> NdArray(f32) {
 	}
 
 	shape := make([dynamic]int)
-	append(&shape, M)
-	append(&shape, N)
+	append(&shape, int(M))
+	append(&shape, int(N))
 	strides := _compute_strides(shape)
 
 	return NdArray(f32) {
@@ -221,8 +221,8 @@ transpose_f32 :: proc(a: NdArray(f32)) -> NdArray(f32) {
 			}
 		}
 		shape := make([dynamic]int)
-		append(&shape, cols)
-		append(&shape, rows)
+		append(&shape, int(cols))
+		append(&shape, int(rows))
 		strides := _compute_strides(shape)
 		return NdArray(f32) {
 			data    = result_data,
@@ -245,7 +245,7 @@ reshape_f32 :: proc(a: NdArray(f32), new_shape: [dynamic]int) -> NdArray(f32) {
 
 flatten_f32 :: proc(a: NdArray(f32)) -> NdArray(f32) {
 	shape := make([dynamic]int)
-	append(&shape, len(a.data))
+	append(&shape, int(len(a.data)))
 	strides := _compute_strides(shape)
 	return NdArray(f32) {
 		data    = a.data,
@@ -465,7 +465,7 @@ linspace_f32 :: proc(start, stop: f32, num: i32) -> NdArray(f32) {
 			result[0] = start
 		}
 		shape := make([dynamic]int)
-		append(&shape, num)
+		append(&shape, int(num))
 		return NdArray(f32) {
 			data    = result,
 			shape   = shape,
@@ -478,7 +478,7 @@ linspace_f32 :: proc(start, stop: f32, num: i32) -> NdArray(f32) {
 		result[i] = start + step * f32(i)
 	}
 	shape := make([dynamic]int)
-	append(&shape, num)
+	append(&shape, int(num))
 	return NdArray(f32) {
 		data    = result,
 		shape   = shape,
@@ -495,7 +495,7 @@ arange_f32 :: proc(start, stop, step: f32) -> NdArray(f32) {
 		v += step
 	}
 	shape := make([dynamic]int)
-	append(&shape, len(result))
+	append(&shape, int(len(result)))
 	return NdArray(f32) {
 		data    = result,
 		shape   = shape,
@@ -510,7 +510,7 @@ random_uniform_f32 :: proc(n: i32) -> NdArray(f32) {
 		result[i] = f32(i) / f32(n)
 	}
 	shape := make([dynamic]int)
-	append(&shape, n)
+	append(&shape, int(n))
 	return NdArray(f32) {
 		data    = result,
 		shape   = shape,
@@ -525,7 +525,7 @@ random_normal_f32 :: proc(n: i32) -> NdArray(f32) {
 		result[i] = 0.0
 	}
 	shape := make([dynamic]int)
-	append(&shape, n)
+	append(&shape, int(n))
 	return NdArray(f32) {
 		data    = result,
 		shape   = shape,

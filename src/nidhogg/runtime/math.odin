@@ -6,10 +6,6 @@ sqrt :: proc(x: f32) -> f32 {
 	return f32(math.sqrt(f64(x)))
 }
 
-abs_f32 :: proc(x: f32) -> f32 {
-	return x >= 0 ? x : -x
-}
-
 abs_i32 :: proc(x: i32) -> i32 {
 	return x >= 0 ? x : -x
 }
@@ -31,7 +27,7 @@ exp :: proc(x: f32) -> f32 {
 }
 
 log :: proc(x: f32) -> f32 {
-	return f32(math.log(f64(x)))
+	return f32(math.ln(f64(x)))
 }
 
 log2 :: proc(x: f32) -> f32 {

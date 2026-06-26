@@ -66,8 +66,10 @@ class TestCrossValScore:
         from nidhogg.sklearn.naive_bayes import GaussianNB
 
         np.random.seed(42)
-        X_np = np.random.randn(100, 3).astype(np.float32)
-        y_np = np.array([0.0] * 50 + [1.0] * 50, dtype=np.float32)
+        X_np = np.random.randn(200, 3).astype(np.float32)
+        y_np = np.array([0.0] * 100 + [1.0] * 100, dtype=np.float32)
+        X_np[:100, 0] += 2
+        X_np[100:, 0] -= 2
         X = NdArray.from_numpy(X_np)
         y = NdArray.from_numpy(y_np)
 
@@ -75,4 +77,4 @@ class TestCrossValScore:
         scores = cross_val_score(model, X, y, cv=3, scoring="accuracy")
         assert scores.shape[0] == 3
         for i in range(3):
-            assert float(scores.data.flat[i]) > 0.5
+            assert float(scores.data.flat[i]) > 0.8

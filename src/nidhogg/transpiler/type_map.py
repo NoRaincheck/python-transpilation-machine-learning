@@ -57,8 +57,24 @@ def python_type_annotation_to_odin(
         if outer == "list":
             return f"[dynamic]{inner}"
         if outer == "dict":
-            return f"map{inner}"
+            if isinstance(annotation.slice, ast.Tuple) and len(annotation.slice.elts) == 2:
+                key_type = python_type_annotation_to_odin(annotation.slice.elts[0], aliases)
+                val_type = python_type_annotation_to_odin(annotation.slice.elts[1], aliases)
+                return f"map[{key_type}]{val_type}"
+            return f"map[/* unknown key */]{inner}"
+        if outer == "tuple":
+            return inner
         return f"{outer}({inner})"
+
+    if isinstance(annotation, ast.BinOp) and isinstance(annotation.op, ast.BitOr):
+        left = python_type_annotation_to_odin(annotation.left, aliases)
+        right = python_type_annotation_to_odin(annotation.right, aliases)
+        if right == "nil" or left == "nil":
+            non_nil = right if left == "nil" else left
+            if non_nil.startswith("[dynamic]"):
+                return non_nil
+            return f"^{non_nil}"
+        return f"union {{ {left}, {right} }}"
 
     if isinstance(annotation, ast.Tuple):
         elts = [python_type_annotation_to_odin(e, aliases) for e in annotation.elts]
@@ -66,13 +82,6 @@ def python_type_annotation_to_odin(
         return f"struct {{ {fields} }}"
 
     if isinstance(annotation, ast.Constant):
-        if annotation.value is None:
-            return "nil"
-        if isinstance(annotation.value, bool):
-            return "b8"
-        return str(annotation.value)
-
-    if isinstance(annotation, ast.NameConstant):
         if annotation.value is None:
             return "nil"
         if isinstance(annotation.value, bool):

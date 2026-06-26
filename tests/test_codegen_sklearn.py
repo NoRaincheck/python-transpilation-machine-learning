@@ -29,7 +29,7 @@ def predict(X: NdArray, coef: NdArray, intercept: float) -> NdArray:
 """
         result = transpile(source)
         assert "predict :: proc" in result
-        assert "tensor.zeros_f32" in result
+        assert "nidhogg_runtime.zeros_f32" in result
         assert "for i in 0..<n" in result
         assert "for j in 0..<n_features" in result
 
@@ -86,7 +86,7 @@ def assign_clusters(X: NdArray, centers: NdArray, n_samples: int, n_features: in
 """
         result = transpile(source)
         assert "assign_clusters :: proc" in result
-        assert "tensor.zeros_f32" in result
+        assert "nidhogg_runtime.zeros_f32" in result
 
     def test_naive_bayes_log_likelihood_transpilable(self):
         source = """
@@ -120,7 +120,7 @@ def center_data(X: NdArray, mean: NdArray, n_rows: int, n_cols: int) -> NdArray:
 """
         result = transpile(source)
         assert "center_data :: proc" in result
-        assert "tensor.zeros_f32" in result
+        assert "nidhogg_runtime.zeros_f32" in result
 
     def test_standard_scaler_transpilable(self):
         source = """
@@ -151,7 +151,7 @@ def confusion_matrix(y_true: NdArray, y_pred: NdArray, n_classes: int) -> NdArra
 """
         result = transpile(source)
         assert "confusion_matrix :: proc" in result
-        assert "tensor.zeros_f32" in result
+        assert "nidhogg_runtime.zeros_f32" in result
 
     def test_fold_cross_validation_transpilable(self):
         source = """
@@ -208,7 +208,7 @@ def covariance(X: NdArray, n_samples: int, n_features: int) -> NdArray:
 """
         result = transpile(source)
         assert "covariance :: proc" in result
-        assert "tensor.zeros_f32" in result
+        assert "nidhogg_runtime.zeros_f32" in result
 
     def test_power_iteration_transpilable(self):
         source = """
@@ -241,8 +241,8 @@ def power_iter(matrix: NdArray, n: int) -> float:
 """
         result = transpile(source)
         assert "power_iter :: proc" in result
-        assert "tensor.zeros_f32" in result
-        assert "tensor.sqrt_f32" in result
+        assert "nidhogg_runtime.zeros_f32" in result
+        assert "nidhogg_runtime.sqrt_f32" in result
 
     def test_decision_boundary_transpilable(self):
         source = """
@@ -316,7 +316,7 @@ def onehot(X: NdArray, n_samples: int, n_features: int, n_values: int) -> NdArra
 """
         result = transpile(source)
         assert "onehot :: proc" in result
-        assert "tensor.zeros_f32" in result
+        assert "nidhogg_runtime.zeros_f32" in result
 
     def test_minmax_scaling_transpilable(self):
         source = """
@@ -345,7 +345,7 @@ def transpose_matrix(X: NdArray, rows: int, cols: int) -> NdArray:
 """
         result = transpile(source)
         assert "transpose_matrix :: proc" in result
-        assert "tensor.zeros_f32" in result
+        assert "nidhogg_runtime.zeros_f32" in result
 
     def test_feature_selection_transpilable(self):
         source = """

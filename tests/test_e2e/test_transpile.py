@@ -31,5 +31,4 @@ def test_class_point():
 def test_array_ops():
     result = transpile_fixture("array_ops")
     assert 'import "nidhogg_runtime"' in result
-    assert 'import "nidhogg_runtime:tensor"' in result
     assert "main :: proc()" in result

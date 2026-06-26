@@ -26,6 +26,7 @@ class TypeInferrer:
         self.scope = TypeScope()
         self.typed_nodes: dict[int, str] = {}
         self.errors: list[str] = []
+        self.func_return_types: dict[str, str] = {}
 
     def infer_module(self, tree: ast.Module) -> dict[int, str]:
         for node in ast.iter_child_nodes(tree):
@@ -125,6 +126,9 @@ class TypeInferrer:
             self._infer_node(node.value)
 
     def _infer_FunctionDef(self, node: ast.FunctionDef) -> None:
+        if node.returns:
+            self.func_return_types[node.name] = python_type_annotation_to_odin(node.returns)
+
         child_scope = TypeScope(parent=self.scope)
         old_scope = self.scope
         self.scope = child_scope
@@ -152,6 +156,10 @@ class TypeInferrer:
                 return DEFAULT_INT_TYPE
             if func.id == "isinstance":
                 return "b8"
+            if func.id in self.func_return_types:
+                return_type = self.func_return_types[func.id]
+                self.typed_nodes[id(node)] = return_type
+                return return_type
         if isinstance(func, ast.Attribute):
             if func.attr == "append":
                 return "nil"

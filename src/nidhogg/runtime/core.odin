@@ -1,13 +1,12 @@
 package nidhogg_runtime
 
 import "core:fmt"
-import "core:strings"
 
 NdArray :: struct($T: typeid) {
 	data:    [dynamic]T,
 	shape:   [dynamic]int,
 	strides: [dynamic]int,
-	ndim:    int,
+	ndim:    i32,
 }
 
 NdArrayFlat :: struct {
@@ -26,7 +25,7 @@ Dtype :: enum {
 	BOOL,
 }
 
-print :: proc(args: ...Any) {
+print :: proc(args: ..any) {
 	for arg, i in args {
 		if i > 0 {
 			fmt.print(" ")
@@ -36,7 +35,7 @@ print :: proc(args: ...Any) {
 	fmt.println()
 }
 
-_print_any :: proc(v: Any) {
+_print_any :: proc(v: any) {
 	switch x in v {
 	case i32:
 		fmt.print(x)
@@ -77,7 +76,7 @@ _print_ndarray_i32 :: proc(a: NdArray(i32)) {
 	fmt.print("]")
 }
 
-len :: proc(x: any) -> int {
+len :: proc(x: any) -> i32 {
 	switch v in x {
 	case [dynamic]f32:
 		return len(v)
@@ -88,7 +87,7 @@ len :: proc(x: any) -> int {
 	case string:
 		return len(v)
 	case cstring:
-		return strings.len(v)
+		return len(v)
 	case NdArray(f32):
 		return len(v.data)
 	case NdArray(i32):
@@ -127,4 +126,20 @@ max_f32 :: proc(a, b: f32) -> f32 {
 
 min_f32 :: proc(a, b: f32) -> f32 {
 	return a < b ? a : b
+}
+
+sum_list_f32 :: proc(arr: [dynamic]f32) -> f32 {
+	total: f32 = 0
+	for v in arr {
+		total += v
+	}
+	return total
+}
+
+sum_list_i32 :: proc(arr: [dynamic]i32) -> i32 {
+	total: i32 = 0
+	for v in arr {
+		total += v
+	}
+	return total
 }
