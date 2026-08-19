@@ -121,3 +121,53 @@ class ZigCompiler:
             except subprocess.TimeoutExpired:
                 errors.add("Zig compilation timed out after 60s", ctx="zig build-lib")
                 return None
+
+
+class MojoCompiler:
+    def __init__(self, mojo_path: str = "mojo"):
+        self.mojo_path = mojo_path
+
+    def compile_to_shared_lib(
+        self,
+        mojo_source: str,
+        output_path: Path,
+        pkg_name: str,
+        errors: TranspileErrorCollection,
+    ) -> Path | None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir = Path(tmpdir)
+            src_file = tmpdir / f"{pkg_name}.mojo"
+            src_file.write_text(mojo_source)
+
+            cmd = [
+                self.mojo_path,
+                "build",
+                str(src_file),
+                "--emit", "shared-lib",
+                "-o", str(output_path),
+            ]
+
+            try:
+                result = subprocess.run(
+                    cmd,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                )
+                if result.returncode != 0:
+                    errors.add(
+                        f"Mojo compilation failed:\n{result.stderr}",
+                        ctx="mojo build",
+                    )
+                    return None
+                return output_path
+            except FileNotFoundError:
+                errors.add(
+                    f"Mojo compiler not found at '{self.mojo_path}'. "
+                    "Install Mojo from https://www.modular.com",
+                    ctx="mojo build",
+                )
+                return None
+            except subprocess.TimeoutExpired:
+                errors.add("Mojo compilation timed out after 120s", ctx="mojo build")
+                return None

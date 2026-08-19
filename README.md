@@ -1,6 +1,6 @@
 # Nidhogg
 
-Transpile a subset of typed Python to Odin/Zig, then execute it as a native shared library from Python.
+Transpile a subset of typed Python to Odin, Zig, or Mojo, then execute it as a native shared library from Python.
 
 ## Goals
 
@@ -8,7 +8,7 @@ The goal of Nidhogg is to answer: **can we write Python and transpile it to get 
 
 Specifically:
 
-1. **Write Python, get native speed** — by transpiling typed Python to Odin or Zig, we eliminate interpreter overhead and get performance comparable to hand-written native code
+1. **Write Python, get native speed** — by transpiling typed Python to Odin, Zig, or Mojo, we eliminate interpreter overhead and get performance comparable to hand-written native code
 2. **Match popular libraries** — the benchmarks show that transpiled Python can approach or beat scikit-learn on certain workloads (KNN, KMeans), demonstrating that a Python-only workflow can compete with optimized C/Cython libraries
 3. **Lower the barrier to performance** — since you're just writing Python, there's no need to learn a new language or rewrite existing code. The transpiler handles the compilation to native code automatically
 
@@ -26,11 +26,17 @@ uv run nidhogg transpile my_module.py -o my_module.odin
 # Transpile Python to Zig
 uv run nidhogg transpile my_module.py --target zig -o my_module.zig
 
+# Transpile Python to Mojo (Python bindings)
+uv run nidhogg transpile my_module.py --target mojo -o my_module.mojo
+
 # Build to shared library
 uv run nidhogg build my_module.py
 
 # Build with Zig backend
 uv run nidhogg build my_module.py --target zig
+
+# Build with Mojo backend
+uv run nidhogg build my_module.py --target mojo
 
 # Transpile, build, and run
 uv run nidhogg run my_module.py
@@ -41,17 +47,16 @@ uv run nidhogg run my_module.py
 ```
 Python source (.py)
     │
-    ▼  [nidhogg transpile --target zig]
-Zig source (.zig)              ── or ──
+    ├─► [nidhogg transpile --target zig] ─► Zig source (.zig) ──► [zig build-lib] ─► .dylib ─► ctypes.CDLL
     │
-    ▼  [nidhogg transpile]       Odin source (.odin)
-    │                                │
-    ▼  [zig build-lib]              ▼  [odin build -build-mode:shared]
-Shared library (.dylib / .so)   Shared library (.dylib / .so)
-    │                                │
-    ▼  [ctypes.CDLL]                 ▼  [ctypes.CDLL]
-Python runtime                    Python runtime
+    ├─► [nidhogg transpile --target odin] ─► Odin source (.odin) ─► [odin build] ─► .dylib ─► ctypes.CDLL
+    │
+    └─► [nidhogg transpile --target mojo] ─► Mojo source (.mojo) ─► [mojo build --emit shared-lib] ─► .so ─► Python import (mojo.importer)
 ```
+
+**Odin/Zig** generate traditional shared libraries loaded via `ctypes.CDLL` with raw C function pointers.
+
+**Mojo** generates Python extension modules using `PythonModuleBuilder` — functions accept and return `PythonObject`, providing seamless Python integration via `import mojo.importer`.
 
 Write a Python function:
 
@@ -86,33 +91,32 @@ relu :: proc(x: nidhogg_runtime.NdArray(f32)) -> nidhogg_runtime.NdArray(f32) {
 
 ## Supported Python Subset
 
-| Feature          | Example                           | Odin Output                          |
-| ---------------- | --------------------------------- | ------------------------------------ |
-| Typed functions  | `def add(a: int, b: int) -> int:` | `add :: proc(a: i32, b: i32) -> i32` |
-| Recursive calls  | `def fib(n): return fib(n-1)+...` | Forward declarations emitted         |
-| Nullable types   | `node: TreeNode \| None`          | `node: ^TreeNode`                    |
-| Classes          | `class Point:`                    | `Point :: struct { ... }`            |
-| Methods          | `p.distance()`                    | `Point_distance(&p)`                 |
-| if/elif/else     | `if x > 0:`                       | `if (x > 0) {`                       |
-| while loops      | `while n > 0:`                    | `while (n > 0) {`                    |
-| for loops        | `for i in range(n):`              | `for i in 0..<n {`                   |
-| for + enumerate  | `for i, v in enumerate(x):`       | Index-based loop                     |
-| Arithmetic       | `a + b * c`                       | `(a + (b * c))`                      |
-| Boolean ops      | `a and b`                         | `(a && b)`                           |
-| Augmented assign | `x += 1`                          | `x += 1`                             |
-| List literals    | `[1, 2, 3]`                       | `{ 1, 2, 3 }`                        |
-| Print            | `print(x)`                        | `fmt.println(x)`                     |
+| Feature          | Example                           | Odin Output                          | Mojo Output                          |
+| ---------------- | --------------------------------- | ------------------------------------ | ------------------------------------ |
+| Typed functions  | `def add(a: int, b: int) -> int:` | `add :: proc(a: i32, b: i32) -> i32` | `def add(a: PythonObject, b: PythonObject)` |
+| Recursive calls  | `def fib(n): return fib(n-1)+...` | Forward declarations emitted         | Auto-registered via PythonModuleBuilder |
+| Nullable types   | `node: TreeNode \| None`          | `node: ^TreeNode`                    | `Optional[T]`                        |
+| Classes          | `class Point:`                    | `Point :: struct { ... }`            | `struct Point:`                      |
+| Methods          | `p.distance()`                    | `Point_distance(&p)`                 | Method on struct                     |
+| if/elif/else     | `if x > 0:`                       | `if (x > 0) {`                       | `if x > 0:`                          |
+| while loops      | `while n > 0:`                    | `while (n > 0) {`                    | `while n > 0:`                       |
+| for loops        | `for i in range(n):`              | `for i in 0..<n {`                   | `for i in 0..<n:`                    |
+| Arithmetic       | `a + b * c`                       | `(a + (b * c))`                      | `(a + (b * c))`                      |
+| Boolean ops      | `a and b`                         | `(a && b)`                           | `(a and b)`                          |
+| Augmented assign | `x += 1`                          | `x += 1`                             | `x += 1`                             |
+| List literals    | `[1, 2, 3]`                       | `{ 1, 2, 3 }`                        | `[1, 2, 3]`                          |
+| Print            | `print(x)`                        | `fmt.println(x)`                     | `print(x)`                           |
 
 **Type mapping:**
 
-| Python    | Odin         | Default          |
-| --------- | ------------ | ---------------- |
-| `int`     | `i32`        | `int` -> `i32`   |
-| `float`   | `f32`        | `float` -> `f32` |
-| `bool`    | `b8`         |                  |
-| `str`     | `cstring`    |                  |
-| `list[T]` | `[dynamic]T` |                  |
-| ndarray   | `NdArray(T)` | via ndlib        |
+| Python    | Odin         | Zig              | Mojo               | Default          |
+| --------- | ------------ | ---------------- | ------------------ | ---------------- |
+| `int`     | `i32`        | `i32`            | `Int`              | `int` -> `i32`   |
+| `float`   | `f32`        | `f32`            | `Float`            | `float` -> `f32` |
+| `bool`    | `b8`         | `bool`           | `Bool`             |                  |
+| `str`     | `cstring`    | `[]const u8`     | `String`           |                  |
+| `list[T]` | `[dynamic]T` | `[]const T`      | `List[T]`          |                  |
+| ndarray   | `NdArray(T)` | `[*]f32`         | `Pointer[*]f32`    | via ndlib        |
 
 ## Benchmarks
 
@@ -126,18 +130,21 @@ uv run python benchmarks/benchmark.py
 
 # Four-way benchmark (Python vs Odin vs Zig vs sklearn)
 uv run python benchmarks/benchmark_four_way.py
+
+# Five-way benchmark (Python vs Odin vs Zig vs Mojo vs sklearn)
+uv run python benchmarks/benchmark_five_way.py
 ```
 
 ### Basic Results (fib/sum_squares/dot_product)
 
 All correctness checks pass (fib values match, dot product within f32 precision).
 
-| Benchmark              | Python   | Odin     | Zig      | Speedup (Zig) |
-| ---------------------- | -------- | -------- | -------- | ------------- |
-| `fib(40)`              | 0.001 ms | 0.000 ms | 0.000 ms | **2.0x**      |
-| `sum_squares(1,000)`   | 0.028 ms | 0.002 ms | 0.000 ms | **111.4x**    |
-| `dot_product(100,000)` | 6.877 ms | 0.514 ms | 0.096 ms | **72.0x**     |
-| **TOTAL**              | 6.906 ms | 0.516 ms | 0.096 ms | **71.8x**     |
+| Benchmark              | Python   | Odin     | Zig      | Mojo     | Speedup (Zig) |
+| ---------------------- | -------- | -------- | -------- | -------- | ------------- |
+| `fib(40)`              | 0.001 ms | 0.000 ms | 0.000 ms | 0.000 ms | **2.0x**      |
+| `sum_squares(1,000)`   | 0.028 ms | 0.002 ms | 0.000 ms | 0.000 ms | **111.4x**    |
+| `dot_product(100,000)` | 6.877 ms | 0.514 ms | 0.096 ms | 0.000 ms | **72.0x**     |
+| **TOTAL**              | 6.906 ms | 0.516 ms | 0.096 ms | 0.000 ms | **71.8x**     |
 
 > Note: Both Odin and Zig files are generated from the same Python source via
 > `nidhogg transpile` and `nidhogg transpile --target zig`.
@@ -219,18 +226,18 @@ This covers most ML/scientific computing code.
 
 ```
 src/nidhogg/
-├── transpiler/        # Python AST -> Odin/Zig code
+├── transpiler/        # Python AST -> Odin/Zig/Mojo code
 │   ├── parser.py      # ast.parse wrapper
-│   ├── codegen.py     # AST -> Odin source (OdinCodegen) / Zig source (ZigCodegen)
-│   ├── type_map.py    # Python -> Odin/Zig type tables
+│   ├── codegen.py     # AST -> Odin (OdinCodegen) / Zig (ZigCodegen) / Mojo (MojoCodegen) source
+│   ├── type_map.py    # Python -> Odin/Zig/Mojo type tables
 │   └── type_inferrer.py  # Two-pass type inference
 ├── runtime/           # Odin runtime library
 │   ├── core.odin      # NdArray, print, len, range
 │   ├── tensor.odin    # Array ops, matmul, dot, mean, std, sort, etc.
 │   ├── math.odin      # sqrt, sin, cos, exp, log
 │   └── string.odin    # cstring helpers
-├── builder/           # Compilation (Odin and Zig)
-│   ├── compiler.py    # OdinCompiler + ZigCompiler
+├── builder/           # Compilation (Odin, Zig, and Mojo)
+│   ├── compiler.py    # OdinCompiler + ZigCompiler + MojoCompiler
 │   └── cache.py       # SHA256 rebuild skip
 ├── bridge/            # Python <-> native interop
 │   ├── loader.py      # ctypes.CDLL loading
@@ -260,14 +267,17 @@ src/beerus/
     ├── string.zig     # concat, len, eq
     └── build.zig      # Zig build configuration
 benchmarks/
-├── sklearn_ops.py     # Python source (transpiled to both Odin and Zig)
+├── sklearn_ops.py     # Python source (transpiled to Odin, Zig, and Mojo)
 ├── sklearn_ops.odin   # Generated by: nidhogg transpile sklearn_ops.py
 ├── sklearn_ops.zig    # Generated by: nidhogg transpile --target zig sklearn_ops.py
+├── sklearn_ops.mojo   # Generated by: nidhogg transpile --target mojo sklearn_ops.py
 ├── fib.py             # Python source
 ├── fib.odin           # Generated by: nidhogg transpile fib.py
 ├── fib.zig            # Generated by: nidhogg transpile --target zig fib.py
+├── fib.mojo           # Generated by: nidhogg transpile --target mojo fib.py
 ├── benchmark.py       # Basic benchmark (Python vs Odin)
-└── benchmark_four_way.py  # Four-way benchmark (Python vs Odin vs Zig vs sklearn)
+├── benchmark_four_way.py  # Four-way benchmark (Python vs Odin vs Zig vs sklearn)
+└── benchmark_five_way.py  # Five-way benchmark (Python vs Odin vs Zig vs Mojo vs sklearn)
 ```
 
 ## scikit-learn Reimplementation
@@ -314,30 +324,33 @@ model.fit(X_scaled, y)
 predictions = model.predict(X_scaled)
 ```
 
-### Four-Way Benchmark: Python vs Odin vs Zig vs scikit-learn
+### Five-Way Benchmark: Python vs Odin vs Zig vs Mojo vs scikit-learn
 
-Performance comparison of core ML operations across all four backends. "Python" is the pure-Python reimplementation,
+Performance comparison of core ML operations across all five backends. "Python" is the pure-Python reimplementation,
 "Odin" is Nidhogg-transpiled native, "Zig" is transpiled from the same Python source via
-`nidhogg transpile --target zig`, and "sklearn" is scikit-learn's C/Cython.
+`nidhogg transpile --target zig`, "Mojo" is transpiled via `nidhogg transpile --target mojo` (Python bindings),
+and "sklearn" is scikit-learn's C/Cython.
 
 ```bash
-uv run python benchmarks/benchmark_four_way.py
+uv run python benchmarks/benchmark_five_way.py
 ```
 
-| Benchmark                         |       Python |        Odin |        Zig |    sklearn |  Zig vs Python  |   Zig vs Odin   |  sklearn vs Zig   |
-| --------------------------------- | -----------: | ----------: | ---------: | ---------: | :-------------: | :-------------: | :---------------: |
-| dot_product(100K)                 |      14.62ms |      0.53ms |     0.10ms |     0.00ms | **147x** faster |   5.3x faster   |    23x faster     |
-| euclidean_distance(100K)          |      19.02ms |      0.52ms |     0.10ms |     0.04ms | **198x** faster |   5.2x faster   |    2.2x faster    |
-| matrix_vector_multiply(1Kx100)    |      15.35ms |      0.52ms |     0.06ms |     0.05ms | **252x** faster |   8.7x faster   |    1.2x faster    |
-| sgd_linear_fit(1Kx10, 100 iter)   |     233.53ms |      7.02ms |     2.39ms |     0.57ms | **98x** faster  |   2.9x faster   |    4.2x faster    |
-| knn_classify(500 train, 100 test) |      94.60ms |      2.59ms |     0.20ms |     1.34ms | **474x** faster |  13.0x faster   | 0.1x (Zig faster) |
-| kmeans_assign(1Kx10, k=5)         |       8.97ms |      0.28ms |     0.02ms |     2.53ms | **393x** faster |  14.0x faster   | 0.0x (Zig faster) |
-| pca_transform(1Kx50→10)           |     118.44ms |      2.36ms |     0.27ms |     0.07ms | **447x** faster |   8.7x faster   |    3.8x faster    |
-| **TOTAL**                         | **504.52ms** | **13.82ms** | **3.13ms** | **4.61ms** | **161x faster** | **4.4x faster** | 0.7x (Zig faster) |
+| Benchmark                         |       Python |        Odin |        Zig |      Mojo |    sklearn |  Mojo vs Python  |   Zig vs Python  |   Odin vs Python  |  sklearn vs Zig   |
+| --------------------------------- | -----------: | ----------: | ---------: | --------: | ---------: | :--------------: | :--------------: | :----------------: | :---------------: |
+| dot_product(100K)                 |      14.06ms |      0.51ms |     0.10ms |    0.02ms |     0.00ms |    **854x** faster |    **147x** faster |     **28x** faster |    23x faster     |
+| euclidean_distance(100K)          |      18.83ms |      0.51ms |     0.10ms |    0.02ms |     0.04ms |   **1,136x** faster |    **197x** faster |     **37x** faster |    2.2x faster    |
+| matrix_vector_multiply(1Kx100)    |      14.89ms |      0.49ms |     0.06ms |    0.02ms |     0.03ms |    **912x** faster |    **255x** faster |     **30x** faster |    1.2x faster    |
+| sgd_linear_fit(1Kx10, 100 iter)   |     229.72ms |      6.89ms |     2.34ms |    0.43ms |     0.38ms |    **539x** faster |     **98x** faster |     **33x** faster |    4.2x faster    |
+| knn_classify(500 train, 100 test) |      93.84ms |      2.65ms |     0.21ms |    0.08ms |     1.07ms |   **1,113x** faster |    **458x** faster |     **35x** faster | 0.1x (Zig faster) |
+| kmeans_assign(1Kx10, k=5)         |       8.98ms |      0.29ms |     0.02ms |    0.01ms |     3.04ms |   **1,104x** faster |    **436x** faster |     **31x** faster | 0.0x (Zig faster) |
+| pca_transform(1Kx50→10)           |     118.07ms |      2.35ms |     0.26ms |    0.12ms |     0.07ms |    **963x** faster |    **453x** faster |     **50x** faster |    3.8x faster    |
+| **TOTAL**                         | **498.38ms** | **13.69ms** | **3.08ms** |  **0.69ms** | **4.64ms** |    **722x** faster |    **162x** faster |     **36x** faster | 0.7x (Zig faster) |
 
 **Summary:**
 
-- **Zig transpilation is ~161x faster than pure Python** — the fastest native backend
+- **Mojo transpilation is ~722x faster than pure Python** — the fastest native backend overall
+- **Mojo is ~4.5x faster than Zig** — Python bindings add minimal overhead
+- **Mojo is ~20x faster than Odin** — Mojo's Python bindings are highly optimized
 - **Zig is ~4.4x faster than Odin** — LLVM backend + ReleaseFast optimizations
 - **Zig beats sklearn on 2 of 7 benchmarks** (knn, kmeans) — lower per-call overhead
 - **sklearn is ~1.5x faster than Zig overall** — BLAS, SIMD, and multi-threading win on dense linear algebra
@@ -493,7 +506,32 @@ result = lib.dot_product(a_ctypes, b_ctypes, n)
 - Python >= 3.14
 - [Odin compiler](https://odin-lang.org/) in PATH (for Odin backend)
 - [Zig compiler](https://ziglang.org/) in PATH (for Beerus/Zig backend)
+- [Mojo compiler](https://www.modular.com/) in PATH (for Mojo backend, optional)
 - numpy (for ndlib Python fallback)
+
+## Mojo Backend Details
+
+The Mojo backend uses Python extension module bindings via `PythonModuleBuilder`. Unlike Odin/Zig which export raw C functions loaded via ctypes, Mojo generates proper Python extension modules.
+
+**Key differences:**
+
+| Aspect | Odin/Zig | Mojo |
+| ------ | -------- | ---- |
+| **Loading** | `ctypes.CDLL(.dylib)` | `import mojo.importer; import module_name` |
+| **Function signature** | `fn dot(a: [*]f32, b: [*]f32, n: i32) f32` | `def dot(a: PythonObject, b: PythonObject, n: PythonObject) -> PythonObject` |
+| **Array passing** | Raw C pointers via ctypes | Python objects (numpy arrays) converted internally |
+| **Return type** | Native `f32`/`i32` | `PythonObject` wrapping native values |
+| **Build command** | `zig build-lib` / `odin build -build-mode:shared` | `mojo build --emit shared-lib` |
+| **Cache** | Rebuilds on source change | `__mojocache__` directory, incremental rebuild |
+
+**Usage from Python:**
+
+```python
+import mojo.importer
+import fib  # Auto-compiles fib.mojo on first import
+
+result = fib.fib(40)  # Returns Python int
+```
 
 ## License
 

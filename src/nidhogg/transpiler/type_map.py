@@ -23,6 +23,14 @@ PYTHON_TO_ZIG = {
     "None": "null",
 }
 
+PYTHON_TO_MOJO = {
+    "int": "Int",
+    "float": "Float",
+    "bool": "Bool",
+    "str": "String",
+    "None": "None",
+}
+
 ODIN_TO_CTYPE = {
     "i32": "c_int32",
     "f32": "c_float",
@@ -173,3 +181,57 @@ def python_type_annotation_to_zig(
         return str(annotation.value)
 
     return "/* unknown type */"
+
+
+def python_type_annotation_to_mojo(
+    annotation: ast.expr, aliases: dict[str, str] | None = None
+) -> str:
+    if isinstance(annotation, ast.Name):
+        name = annotation.id
+        if aliases and name in aliases:
+            return aliases[name]
+        if name == "NdArray":
+            return "Pointer[*]f32"
+        return PYTHON_TO_MOJO.get(name, name)
+
+    if isinstance(annotation, ast.Attribute):
+        if annotation.attr == "NdArray":
+            return "Pointer[*]f32"
+        return f"{annotation.attr}"
+
+    if isinstance(annotation, ast.Subscript):
+        outer = python_type_annotation_to_mojo(annotation.value, aliases)
+        inner = python_type_annotation_to_mojo(annotation.slice, aliases)
+        if outer == "list":
+            return f"List[{inner}]"
+        if outer == "dict":
+            if isinstance(annotation.slice, ast.Tuple) and len(annotation.slice.elts) == 2:
+                key_type = python_type_annotation_to_mojo(annotation.slice.elts[0], aliases)
+                val_type = python_type_annotation_to_mojo(annotation.slice.elts[1], aliases)
+                return f"Dict[{key_type}, {val_type}]"
+            return f"Dict[/* unknown key */, {inner}]"
+        if outer == "tuple":
+            return inner
+        return f"{outer}[{inner}]"
+
+    if isinstance(annotation, ast.BinOp) and isinstance(annotation.op, ast.BitOr):
+        left = python_type_annotation_to_mojo(annotation.left, aliases)
+        right = python_type_annotation_to_mojo(annotation.right, aliases)
+        if right == "None" or left == "None":
+            non_none = right if left == "None" else left
+            return f"Optional[{non_none}]"
+        return f"Union[{left}, {right}]"
+
+    if isinstance(annotation, ast.Tuple):
+        elts = [python_type_annotation_to_mojo(e, aliases) for e in annotation.elts]
+        fields = ", ".join(f"_{i}: {t}" for i, t in enumerate(elts))
+        return f"Struct[{fields}]"
+
+    if isinstance(annotation, ast.Constant):
+        if annotation.value is None:
+            return "None"
+        if isinstance(annotation.value, bool):
+            return "Bool"
+        return str(annotation.value)
+
+    return "PythonObject"
