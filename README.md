@@ -157,6 +157,8 @@ All correctness checks pass (fib values match, dot product within f32 precision)
 - Each benchmark runs N iterations, reports average time per call
 - Native functions are compiled as shared libraries, loaded via `ctypes.CDLL`
 
+> **Note on Mojo benchmark calling**: Unlike Odin and Zig (which compile to C-compatible `.dylib` files loaded via `ctypes.CDLL`), the Mojo benchmark compiles `.mojo` source to a Python extension `.so` via `mojo build --emit shared-lib`, then loads it with Python's `importlib`. The `benchmarks/mojo_loader.py` module handles lazy building and importing. Mojo functions accept and return `PythonObject` — numpy arrays are passed directly and indexed element-wise inside the Mojo code via `PythonObject` indexing, which adds per-element boxing/unboxing overhead compared to raw C pointers for Odin/Zig.
+
 ### Why the Speedup?
 
 1. **No interpreter overhead**: Odin/Zig compile to native machine code; Python interprets bytecode
