@@ -1,38 +1,40 @@
 # sklearn_ops.mojo - Machine learning ops exposed via Python bindings
-# Uses PythonObject indexing for numpy array I/O, Mojo for control flow
+# Uses PythonObject indexing for numpy array I/O, Mojo for control flow.
+# Arithmetic matches the Odin/Zig kernels: all accumulators are Float32 (f32).
 
 from std.python import Python, PythonObject
 from std.python.bindings import PythonModuleBuilder
-from std import math
 from std.os import abort
 
 # ─── helpers ───
 
-def _to_f32(py_obj: PythonObject) raises -> Float64:
-    return Float64(py=py_obj)
+def _to_f32(py_obj: PythonObject) raises -> Float32:
+    return Float32(py=py_obj)
 
 
-def _from_f32(v: Float64) raises -> PythonObject:
+def _from_f32(v: Float32) raises -> PythonObject:
     return Python.float(v)
 
 
 # ─── dot_product ───
 def dot_product(py_a: PythonObject, py_b: PythonObject, py_n: PythonObject) raises -> PythonObject:
     var n = Int(py=py_n)
-    var s: Float64 = 0.0
+    var s: Float32 = 0.0
     for i in range(n):
         s += _to_f32(py_a[i]) * _to_f32(py_b[i])
     return _from_f32(s)
 
 
 # ─── euclidean_distance ───
+# Matches the transpiled Odin/Zig kernels (and the Python source): returns the
+# sum of squared differences, NOT the square root.
 def euclidean_distance(py_a: PythonObject, py_b: PythonObject, py_n: PythonObject) raises -> PythonObject:
     var n = Int(py=py_n)
-    var sum_sq: Float64 = 0.0
+    var sum_sq: Float32 = 0.0
     for i in range(n):
         var diff = _to_f32(py_a[i]) - _to_f32(py_b[i])
         sum_sq += diff * diff
-    return _from_f32(math.sqrt(sum_sq))
+    return _from_f32(sum_sq)
 
 
 # ─── matrix_vector_multiply ───
@@ -40,7 +42,7 @@ def matrix_vector_multiply(py_X: PythonObject, py_w: PythonObject, py_result: Py
     var nrows = Int(py=py_nrows)
     var ncols = Int(py=py_ncols)
     for i in range(nrows):
-        var s: Float64 = 0.0
+        var s: Float32 = 0.0
         for j in range(ncols):
             s += _to_f32(py_X[i * ncols + j]) * _to_f32(py_w[j])
         py_result[i] = _from_f32(s)
@@ -48,6 +50,7 @@ def matrix_vector_multiply(py_X: PythonObject, py_w: PythonObject, py_result: Py
 
 
 # ─── sgd_linear_fit (7 args → uses def_py_function with args tuple) ───
+# Matches the Python source: bias term b is updated each step and returned.
 def _sgd_linear_fit_impl(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
     var X = args[0]
     var y = args[1]
@@ -57,23 +60,17 @@ def _sgd_linear_fit_impl(py_self: PythonObject, args: PythonObject) raises -> Py
     var lr = _to_f32(args[5])
     var iters = Int(py=args[6])
 
+    var b: Float32 = 0.0
     for _iter in range(iters):
         for i in range(nsamp):
-            var z: Float64 = 0.0
+            var z: Float32 = b
             for j in range(nfeat):
                 z += _to_f32(w[j]) * _to_f32(X[i * nfeat + j])
-            var err = z - _to_f32(y[i])
+            var err: Float32 = z - _to_f32(y[i])
             for j in range(nfeat):
                 w[j] = _from_f32(_to_f32(w[j]) - lr * err * _to_f32(X[i * nfeat + j]))
-
-    var loss: Float64 = 0.0
-    for i in range(nsamp):
-        var z: Float64 = 0.0
-        for j in range(nfeat):
-            z += _to_f32(w[j]) * _to_f32(X[i * nfeat + j])
-        var err = z - _to_f32(y[i])
-        loss += err * err
-    return _from_f32(loss / Float64(nsamp))
+            b = b - lr * err
+    return _from_f32(b)
 
 
 # ─── knn_classify (7 args → uses def_py_function with args tuple) ───
@@ -87,10 +84,10 @@ def _knn_classify_impl(py_self: PythonObject, args: PythonObject) raises -> Pyth
     var nf = Int(py=args[6])
 
     for i in range(nte):
-        var best_d: Float64 = 1e6
-        var best_l: Float64 = 0.0
+        var best_d: Float32 = 1e6
+        var best_l: Float32 = 0.0
         for t in range(ntr):
-            var d: Float64 = 0.0
+            var d: Float32 = 0.0
             for j in range(nf):
                 var diff = _to_f32(Xte[i * nf + j]) - _to_f32(Xtr[t * nf + j])
                 d += diff * diff
@@ -109,16 +106,16 @@ def kmeans_assign(py_X: PythonObject, py_centers: PythonObject, py_labels: Pytho
 
     for i in range(nk):
         var best_c: Int = 0
-        var best_d: Float64 = 1e6
+        var best_d: Float32 = 1e6
         for c in range(k):
-            var d: Float64 = 0.0
+            var d: Float32 = 0.0
             for j in range(nf):
                 var diff = _to_f32(py_X[i * nf + j]) - _to_f32(py_centers[c * nf + j])
                 d += diff * diff
             if d < best_d:
                 best_d = d
                 best_c = c
-        py_labels[i] = _from_f32(Float64(best_c))
+        py_labels[i] = _from_f32(Float32(best_c))
     return Python.none()
 
 
@@ -134,7 +131,7 @@ def _pca_transform_impl(py_self: PythonObject, args: PythonObject) raises -> Pyt
 
     for i in range(npc):
         for c in range(nc):
-            var s: Float64 = 0.0
+            var s: Float32 = 0.0
             for j in range(npf):
                 s += (_to_f32(X[i * npf + j]) - _to_f32(means[j])) * _to_f32(comps[c * npf + j])
             result[i * nc + c] = _from_f32(s)

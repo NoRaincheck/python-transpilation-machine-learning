@@ -195,7 +195,7 @@ def main():
     else:
         t_mo = None
     t_sk = bench(lambda: np.dot(a_np, b_np))
-    results.append(("dot_product(100K)", t_py * 1000, t_od * 1000, t_zg * 1000, t_mo, t_sk * 1000))
+    results.append(("dot_product(100K)", t_py * 1000, t_od * 1000, t_zg * 1000, t_mo * 1000, t_sk * 1000))
 
     # ============================================================
     # 2. EUCLIDEAN DISTANCE
@@ -208,7 +208,7 @@ def main():
     else:
         t_mo = None
     t_sk = bench(lambda: float(np.sqrt(np.sum((a_np - b_np) ** 2))))
-    results.append(("euclidean_distance(100K)", t_py * 1000, t_od * 1000, t_zg * 1000, t_mo, t_sk * 1000))
+    results.append(("euclidean_distance(100K)", t_py * 1000, t_od * 1000, t_zg * 1000, t_mo * 1000, t_sk * 1000))
 
     # ============================================================
     # 3. MATRIX-VECTOR MULTIPLY
@@ -238,7 +238,7 @@ def main():
     else:
         t_mo = None
     t_sk = bench(lambda: np.dot(X_np.reshape(NROWS, NCOLS), w_np))
-    results.append(("matrix_vector_multiply(1Kx100)", t_py * 1000, t_od * 1000, t_zg * 1000, t_mo, t_sk * 1000))
+    results.append(("matrix_vector_multiply(1Kx100)", t_py * 1000, t_od * 1000, t_zg * 1000, t_mo * 1000, t_sk * 1000))
 
     # ============================================================
     # 4. SGD LINEAR REGRESSION FIT
@@ -274,7 +274,7 @@ def main():
         t_mo = None
     from sklearn.linear_model import LinearRegression as SkLR
     t_sk = bench(lambda: SkLR().fit(X_sgd.reshape(NSAMP, NFEAT), y_sgd), n_runs=3)
-    results.append(("sgd_linear_fit(1Kx10, 100iter)", t_py * 1000, t_od * 1000, t_zg * 1000, t_mo, t_sk * 1000))
+    results.append(("sgd_linear_fit(1Kx10, 100iter)", t_py * 1000, t_od * 1000, t_zg * 1000, t_mo * 1000, t_sk * 1000))
 
     # ============================================================
     # 5. KNN CLASSIFY
@@ -314,7 +314,7 @@ def main():
         t_mo = None
     from sklearn.neighbors import KNeighborsClassifier as SkKNN
     t_sk = bench(lambda: SkKNN(n_neighbors=1).fit(Xtr.reshape(NTR, NF), ytr.astype(int)).predict(Xte.reshape(NTE, NF)))
-    results.append(("knn_classify(500train,100test,10d)", t_py * 1000, t_od * 1000, t_zg * 1000, t_mo, t_sk * 1000))
+    results.append(("knn_classify(500train,100test,10d)", t_py * 1000, t_od * 1000, t_zg * 1000, t_mo * 1000, t_sk * 1000))
 
     # ============================================================
     # 6. K-MEANS ASSIGN
@@ -352,7 +352,7 @@ def main():
         t_mo = None
     from sklearn.cluster import KMeans as SkKMeans
     t_sk = bench(lambda: SkKMeans(n_clusters=K, n_init=1, random_state=42).fit_predict(Xkm.reshape(NK, NF2)))
-    results.append(("kmeans_assign(1Kx10, k=5)", t_py * 1000, t_od * 1000, t_zg * 1000, t_mo, t_sk * 1000))
+    results.append(("kmeans_assign(1Kx10, k=5)", t_py * 1000, t_od * 1000, t_zg * 1000, t_mo * 1000, t_sk * 1000))
 
     # ============================================================
     # 7. PCA TRANSFORM
@@ -388,21 +388,21 @@ def main():
     sk_pca = SkPCA(n_components=NC)
     sk_pca.fit(Xpca.reshape(NPC, NPF))
     t_sk = bench(lambda: sk_pca.transform(Xpca.reshape(NPC, NPF)))
-    results.append(("pca_transform(1Kx50->10)", t_py * 1000, t_od * 1000, t_zg * 1000, t_mo, t_sk * 1000))
+    results.append(("pca_transform(1Kx50->10)", t_py * 1000, t_od * 1000, t_zg * 1000, t_mo * 1000, t_sk * 1000))
 
     # ============================================================
     # Print results
     # ============================================================
     print()
-    print(f"{'Benchmark':<35} {'Python':>10} {'Odin':>10} {'Zig':>10} {'Mojo':>10} {'sklearn':>10} {'Mo/Py':>8} {'Zg/Py':>8} {'Od/Py':>8} {'sk/Mo':>8}")
+    print(f"{'Benchmark':<35} {'Python':>10} {'Odin':>10} {'Zig':>10} {'Mojo':>10} {'sklearn':>10} {'Mo/Py':>8} {'Zg/Py':>8} {'Od/Py':>8} {'sk/Zg':>8}")
     print("-" * 130)
     for name, tp, to, tz, tm, ts in results:
         mo_str = f"{tm:>9.2f}ms" if tm is not None else "       N/A"
         mo_py = f"{tp/tm:>7.1f}x" if tm and tm > 0 else "     N/A"
-        sk_mo = f"{tz/ts:>7.1f}x" if ts and ts > 0 and tm is None else (f"{tm/ts:>7.1f}x" if tm and ts and ts > 0 else "     N/A")
+        sk_zg = f"{tz/ts:>7.1f}x" if ts and ts > 0 else "     N/A"
         od_py = f"{tp/to:>7.1f}x" if to > 0 else "     N/A"
         zg_py = f"{tp/tz:>7.1f}x" if tz > 0 else "     N/A"
-        print(f"{name:<35} {tp:>9.2f}ms {to:>9.2f}ms {tz:>9.2f}ms {mo_str} {ts:>9.2f}ms {mo_py:>8} {zg_py:>8} {od_py:>8} {sk_mo:>8}")
+        print(f"{name:<35} {tp:>9.2f}ms {to:>9.2f}ms {tz:>9.2f}ms {mo_str} {ts:>9.2f}ms {mo_py:>8} {zg_py:>8} {od_py:>8} {sk_zg:>8}")
 
     print()
     py_total = sum(r[1] for r in results)

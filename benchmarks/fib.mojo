@@ -30,10 +30,10 @@ def sum_squares(py_n: PythonObject) raises -> PythonObject:
 # ─── dot_product ───
 def dot_product(py_n: PythonObject) raises -> PythonObject:
     var n = Int(py=py_n)
-    var s: Float64 = 0.0
+    var s: Float32 = 0.0
     for i in range(n):
-        var x: Float64 = 0.001 * Float64(i)
-        var y: Float64 = 0.002 * Float64(i)
+        var x: Float32 = 0.001 * Float32(i)
+        var y: Float32 = 0.002 * Float32(i)
         s += x * y
     return PythonObject(s)
 
